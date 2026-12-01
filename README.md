@@ -20,6 +20,20 @@ Release/x64 构建和包内资源检查已通过；未签名 MSIX 不是面向�
 [修改记录](docs/LYRICS_CHANGES.md)。
 源码沿用 [GPL v3](LICENSE)，保留[第三方声明](NOTICE.md)。
 
+**Unofficial lyrics-enhanced edition · Source preview**, based on [huynhsontung/Screenbox](https://github.com/huynhsontung/Screenbox). This is a community-modified fork, not an official product from the original author.
+
+- Local LRC files and timestamped lyrics embedded in FLAC files; an accessible external LRC file with the same base filename takes priority.
+- Static cover art and blurred backgrounds, cover-based color extraction, and bilingual lyrics.
+- Smooth centering of the current lyric line, brightness transitions, and automatic follow resuming after manual browsing.
+- Persistent left, center, and right alignment settings.
+- A separate application identity, `Screenbox.LocalLyrics`, which does not replace the Microsoft Store version.
+
+**This preview is distributed unsigned, as source code that you can modify and build yourself.** The Release/x64 build and package resource checks have passed; the unsigned MSIX is not a double-click installer intended for general users. There is no requirement to obtain a signing certificate or import a root certificate. Songs, lyrics, and personal album artwork are not included in the source distribution; the test directory contains only self-created solid-color video and cover-image samples.
+
+Read: [Lyrics usage](docs/LOCAL_LYRICS.md) · [Build and release status](docs/RELEASE.md) · [Source sharing guide](docs/SOURCE_SHARING.md) · [Modification history](docs/LYRICS_CHANGES.md).
+
+The source remains licensed under GPL v3, with third-party notices preserved.
+
 ---
 
 ## Upstream Screenbox
