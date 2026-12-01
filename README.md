@@ -2,7 +2,7 @@
 
 **非官方歌词增强版 · 源码预览**，基于
 [huynhsontung/Screenbox](https://github.com/huynhsontung/Screenbox)。
-本分支由社区修改，不是原作者或 Apple 发布的产品。
+本分支由社区修改，不是原作者的产品。
 
 - 本地 LRC 与 FLAC 内嵌时间轴歌词；同名、可访问的外置 LRC 优先。
 - 静态封面与模糊背景、封面取色、双语歌词。
