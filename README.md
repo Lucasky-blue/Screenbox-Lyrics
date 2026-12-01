@@ -20,7 +20,9 @@ Release/x64 构建和包内资源检查已通过；未签名 MSIX 不是面向�
 [修改记录](docs/LYRICS_CHANGES.md)。
 源码沿用 [GPL v3](LICENSE)，保留[第三方声明](NOTICE.md)。
 
-**Unofficial lyrics-enhanced edition · Source preview**, based on [huynhsontung/Screenbox](https://github.com/huynhsontung/Screenbox). This is a community-modified fork, not an official product from the original author.
+**Unofficial lyrics-enhanced edition · Source preview**, based on
+[huynhsontung/Screenbox](https://github.com/huynhsontung/Screenbox).
+This is a community-modified fork, not an official product from the original author.
 
 - Local LRC files and timestamped lyrics embedded in FLAC files; an accessible external LRC file with the same base filename takes priority.
 - Static cover art and blurred backgrounds, cover-based color extraction, and bilingual lyrics.
