@@ -1,4 +1,6 @@
 using System;
+using System.Linq;
+using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.Messaging;
@@ -20,12 +22,18 @@ namespace Screenbox.Core.Coordinators;
 /// Stateful coordinator that owns library watchers/timers and invokes <see cref="ILibraryService"/> operations.
 /// </summary>
 public sealed partial class LibraryCoordinator : ILibraryCoordinator,
-    IRecipient<SettingChangedMessage<LibrarySettingsContext, bool>>
+    IRecipient<SettingChangedMessage<LibrarySettingsContext, bool>>,
+    IRecipient<LocalMediaUnavailableMessage>
 {
     private readonly LibraryContext _context;
     private readonly ILibraryService _libraryService;
     private readonly LibrarySettingsContext _librarySettings;
     private readonly ILogger<LibraryCoordinator> _logger;
+    private readonly ILocalMediaSyncService _localSync;
+    private readonly DispatcherQueue _dispatcherQueue;
+    private IDisposable? _musicFilesWatcher;
+    private IDisposable? _videoFilesWatcher;
+    private bool _disposed;
 
     private readonly DispatcherQueueTimer _musicRefreshTimer;
     private readonly DispatcherQueueTimer _videosRefreshTimer;
@@ -45,19 +53,23 @@ public sealed partial class LibraryCoordinator : ILibraryCoordinator,
         LibraryContext context,
         ILibraryService libraryService,
         LibrarySettingsContext librarySettings,
+        ILocalMediaSyncService localSync,
         ILogger<LibraryCoordinator> logger)
     {
         _context = context;
         _libraryService = libraryService;
         _librarySettings = librarySettings;
         _logger = logger;
+        _localSync = localSync;
 
         DispatcherQueue dispatcherQueue = DispatcherQueue.GetForCurrentThread();
+        _dispatcherQueue = dispatcherQueue;
         _musicRefreshTimer = dispatcherQueue.CreateTimer();
         _videosRefreshTimer = dispatcherQueue.CreateTimer();
         _storageDeviceRefreshTimer = dispatcherQueue.CreateTimer();
 
         WeakReferenceMessenger.Default.Register<SettingChangedMessage<LibrarySettingsContext, bool>>(this);
+        WeakReferenceMessenger.Default.Register<LocalMediaUnavailableMessage>(this);
 
         if (SystemInformation.IsXbox)
         {
@@ -65,6 +77,19 @@ public sealed partial class LibraryCoordinator : ILibraryCoordinator,
             _portableStorageDeviceWatcher.Removed += OnPortableStorageDeviceChanged;
             _portableStorageDeviceWatcher.Updated += OnPortableStorageDeviceChanged;
         }
+    }
+
+    /// <summary>Reconcile failed local selections without changing the active queue.</summary>
+    public void Receive(LocalMediaUnavailableMessage message)
+    {
+        _dispatcherQueue.TryExecuteOrEnqueue(() =>
+        {
+            if (_disposed) return;
+            if (_context.Music.Songs.Any(song => string.Equals(song.Location, message.Location, StringComparison.OrdinalIgnoreCase)))
+                OnMusicQueryContentsChanged(this, EventArgs.Empty);
+            if (_context.Videos.Videos.Any(video => string.Equals(video.Location, message.Location, StringComparison.OrdinalIgnoreCase)))
+                OnVideosQueryContentsChanged(this, EventArgs.Empty);
+        });
     }
 
     public async void Receive(SettingChangedMessage<LibrarySettingsContext, bool> message)
@@ -113,11 +138,18 @@ public sealed partial class LibraryCoordinator : ILibraryCoordinator,
         {
             var progress = new Progress<MusicLibrary>(report =>
             {
-                _context.Music = report;
+                if (ReferenceEquals(_musicFetchCts, cts) && !cts.IsCancellationRequested) _context.Music = report;
             });
-            var result = await _libraryService.FetchMusicAsync(_context.MusicStorageLibrary, _musicQuery, useCache, cts.Token, progress);
+            var query = useCache ? _musicQuery : _libraryService.CreateMusicLibraryQuery(false);
+            var result = await _libraryService.FetchMusicAsync(_context.MusicStorageLibrary, query, useCache, cts.Token, progress);
+            cts.Token.ThrowIfCancellationRequested();
             _context.IsLoadingMusic = false;
             _context.Music = result;
+            _musicFilesWatcher?.Dispose();
+            _musicFilesWatcher = _localSync.Watch(result.Songs.Select(song => song.Location)
+                .Concat(result.Songs.Select(song => Path.GetDirectoryName(song.Location)).OfType<string>())
+                .Concat(_context.MusicStorageLibrary.Folders.Select(folder => folder.Path)),
+                () => _dispatcherQueue.TryEnqueue(() => { if (!_disposed) OnMusicQueryContentsChanged(_localSync, EventArgs.Empty); }));
         }
         catch (OperationCanceledException)
         {
@@ -125,12 +157,11 @@ public sealed partial class LibraryCoordinator : ILibraryCoordinator,
         }
         finally
         {
-            if (!cts.Token.IsCancellationRequested)
+            if (ReferenceEquals(_musicFetchCts, cts))
             {
                 _context.IsLoadingMusic = false;
+                _musicFetchCts = null;
             }
-
-            _musicFetchCts = null;
         }
     }
 
@@ -146,11 +177,18 @@ public sealed partial class LibraryCoordinator : ILibraryCoordinator,
         {
             var progress = new Progress<VideosLibrary>(report =>
             {
-                _context.Videos = report;
+                if (ReferenceEquals(_videosFetchCts, cts) && !cts.IsCancellationRequested) _context.Videos = report;
             });
-            var result = await _libraryService.FetchVideosAsync(_context.VideosStorageLibrary, _videosQuery, useCache, cts.Token, progress);
+            var query = useCache ? _videosQuery : _libraryService.CreateVideosLibraryQuery(false);
+            var result = await _libraryService.FetchVideosAsync(_context.VideosStorageLibrary, query, useCache, cts.Token, progress);
+            cts.Token.ThrowIfCancellationRequested();
             _context.IsLoadingVideos = false;
             _context.Videos = result;
+            _videoFilesWatcher?.Dispose();
+            _videoFilesWatcher = _localSync.Watch(result.Videos.Select(video => video.Location)
+                .Concat(result.Videos.Select(video => Path.GetDirectoryName(video.Location)).OfType<string>())
+                .Concat(_context.VideosStorageLibrary.Folders.Select(folder => folder.Path)),
+                () => _dispatcherQueue.TryEnqueue(() => { if (!_disposed) OnVideosQueryContentsChanged(_localSync, EventArgs.Empty); }));
         }
         catch (OperationCanceledException)
         {
@@ -158,17 +196,18 @@ public sealed partial class LibraryCoordinator : ILibraryCoordinator,
         }
         finally
         {
-            if (!cts.Token.IsCancellationRequested)
+            if (ReferenceEquals(_videosFetchCts, cts))
             {
                 _context.IsLoadingVideos = false;
+                _videosFetchCts = null;
             }
-
-            _videosFetchCts = null;
         }
     }
 
     public void Dispose()
     {
+        _disposed = true;
+        WeakReferenceMessenger.Default.UnregisterAll(this);
         StopWatching();
 
         if (_portableStorageDeviceWatcher is not null)
@@ -180,6 +219,12 @@ public sealed partial class LibraryCoordinator : ILibraryCoordinator,
 
     private void StopWatching()
     {
+        _musicFetchCts?.Cancel();
+        _videosFetchCts?.Cancel();
+        _musicFilesWatcher?.Dispose();
+        _musicFilesWatcher = null;
+        _videoFilesWatcher?.Dispose();
+        _videoFilesWatcher = null;
         if (_musicQuery is not null)
         {
             _musicQuery.ContentsChanged -= OnMusicQueryContentsChanged;
@@ -266,7 +311,7 @@ public sealed partial class LibraryCoordinator : ILibraryCoordinator,
         {
             try
             {
-                await FetchMusicAsync();
+                await FetchMusicAsync(useCache: !ReferenceEquals(sender, _localSync));
             }
             catch (Exception e)
             {
@@ -283,7 +328,7 @@ public sealed partial class LibraryCoordinator : ILibraryCoordinator,
         {
             try
             {
-                await FetchVideosAsync();
+                await FetchVideosAsync(useCache: !ReferenceEquals(sender, _localSync));
             }
             catch (Exception e)
             {

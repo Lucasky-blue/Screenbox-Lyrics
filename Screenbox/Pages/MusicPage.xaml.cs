@@ -7,6 +7,8 @@ using Screenbox.Core.ViewModels;
 using Windows.UI.Xaml.Controls;
 using Windows.UI.Xaml.Media.Animation;
 using Windows.UI.Xaml.Navigation;
+using Windows.UI.Xaml;
+using Windows.UI.Core;
 using NavigationView = Microsoft.UI.Xaml.Controls.NavigationView;
 using NavigationViewSelectionChangedEventArgs = Microsoft.UI.Xaml.Controls.NavigationViewSelectionChangedEventArgs;
 
@@ -34,6 +36,8 @@ public sealed partial class MusicPage : Page, IContentFrame
         this.InitializeComponent();
         DataContext = Ioc.Default.GetRequiredService<MusicPageViewModel>();
         Common = Ioc.Default.GetRequiredService<CommonViewModel>();
+        Loaded += OnLoaded;
+        Unloaded += OnUnloaded;
 
         _pages = new Dictionary<string, Type>
         {
@@ -41,6 +45,19 @@ public sealed partial class MusicPage : Page, IContentFrame
             { "artists", typeof(ArtistsPage) },
             { "albums", typeof(AlbumsPage) }
         };
+    }
+
+    private async void OnLoaded(object sender, RoutedEventArgs e)
+    {
+        Window.Current.Activated += OnWindowActivated;
+        await ViewModel.RefreshAsync();
+    }
+
+    private void OnUnloaded(object sender, RoutedEventArgs e) => Window.Current.Activated -= OnWindowActivated;
+
+    private async void OnWindowActivated(object sender, WindowActivatedEventArgs e)
+    {
+        if (e.WindowActivationState != CoreWindowActivationState.Deactivated) await ViewModel.RefreshAsync();
     }
 
     protected override void OnNavigatedTo(NavigationEventArgs e)

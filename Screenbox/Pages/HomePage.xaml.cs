@@ -3,6 +3,8 @@ using Screenbox.Commands;
 using Screenbox.Core.ViewModels;
 using Windows.UI.Xaml.Controls;
 using Windows.UI.Xaml.Input;
+using Windows.UI.Xaml;
+using Windows.UI.Core;
 
 // The Blank Page item template is documented at https://go.microsoft.com/fwlink/?LinkId=234238
 
@@ -25,6 +27,21 @@ public sealed partial class HomePage : Page
         DataContext = Ioc.Default.GetRequiredService<HomePageViewModel>();
         Common = Ioc.Default.GetRequiredService<CommonViewModel>();
         _selectionCommand = new SelectDeselectAllCommand();
+        Loaded += OnLoaded;
+        Unloaded += OnUnloaded;
+    }
+
+    private void OnLoaded(object sender, RoutedEventArgs e) => Window.Current.Activated += OnWindowActivated;
+
+    private void OnUnloaded(object sender, RoutedEventArgs e)
+    {
+        Window.Current.Activated -= OnWindowActivated;
+        ViewModel.OnUnloaded();
+    }
+
+    private async void OnWindowActivated(object sender, WindowActivatedEventArgs e)
+    {
+        if (e.WindowActivationState != CoreWindowActivationState.Deactivated) await ViewModel.SynchronizeAsync();
     }
 
     private void SelectDeselectAllKeyboardAccelerator_OnInvoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)

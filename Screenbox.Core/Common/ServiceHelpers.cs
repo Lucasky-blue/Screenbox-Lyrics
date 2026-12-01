@@ -19,6 +19,7 @@ public static class ServiceHelpers
         services.AddTransient<ChapterViewModel>();
         services.AddTransient<CompositeTrackPickerViewModel>();
         services.AddTransient<SeekBarViewModel>();
+        services.AddTransient<LyricsViewModel>();
         services.AddTransient<VideosPageViewModel>();
         services.AddTransient<NetworkPageViewModel>();
         services.AddTransient<FolderViewPageViewModel>();
@@ -80,7 +81,9 @@ public static class ServiceHelpers
         services.AddSingleton<IDatabaseService, DatabaseService>();
         services.AddSingleton<IPlayerService, PlayerService>();
         services.AddSingleton<IFilesService, FilesService>();
+        services.AddSingleton<ILocalMediaSyncService, LocalMediaSyncService>();
         services.AddSingleton<ILibraryService, LibraryService>();
+        services.AddSingleton<LibraryAvailabilityService>();
         services.AddSingleton<ISearchService, SearchService>();
         services.AddSingleton<IWindowService, WindowService>();
         services.AddSingleton<ICastService, CastService>();
@@ -92,6 +95,10 @@ public static class ServiceHelpers
         services.AddSingleton<ISourceMetadataService, StorageMetadataService>();
         services.AddSingleton<IPlaybackMetadataService, VlcMetadataService>();
         services.AddSingleton<IMediaThumbnailService, MediaThumbnailService>();
+        services.AddSingleton<VideoCoverStore>();
+        services.AddSingleton<IVideoCoverProvider, VideoCoverProvider>();
+        services.AddSingleton<VideoCoverService>();
         services.AddSingleton<ISubtitleService, SubtitleService>();
+        services.AddSingleton<ILyricsService, LyricsService>();
     }
 }

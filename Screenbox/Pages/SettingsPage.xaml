@@ -357,6 +357,29 @@
 
                 <ctc:SettingsCard
                     Margin="{StaticResource SettingsCardMargin}"
+                    Description="{x:Bind strings:Resources.SettingsLyricsAlignmentDescription, Mode=OneTime}"
+                    Header="{x:Bind strings:Resources.SettingsLyricsAlignmentHeader, Mode=OneTime}"
+                    HeaderIcon="{ui:FontIcon Glyph=&#xE8E3;}">
+                    <ComboBox
+                        x:Name="LyricsAlignmentComboBox"
+                        MinWidth="150"
+                        AutomationProperties.Name="{x:Bind strings:Resources.SettingsLyricsAlignmentHeader, Mode=OneTime}"
+                        AutomationProperties.HelpText="{x:Bind strings:Resources.SettingsLyricsAlignmentDescription, Mode=OneTime}"
+                        ItemsSource="{x:Bind ViewModel.LyricsAlignmentOptions, Mode=OneTime}"
+                        SelectedItem="{x:Bind ViewModel.PlayerSettings.LyricsAlignment, Mode=TwoWay}">
+                        <ComboBox.ItemTemplate>
+                            <DataTemplate x:DataType="enums:LyricsAlignmentOption">
+                                <TextBlock Text="{x:Bind converters:ResourceNameToResourceStringConverter.FromEnum((enums:LyricsAlignmentOption)), Mode=OneTime}" />
+                            </DataTemplate>
+                        </ComboBox.ItemTemplate>
+                        <interactivity:Interaction.Behaviors>
+                            <behaviors:ComboBoxWidthFromPopupBehavior />
+                        </interactivity:Interaction.Behaviors>
+                    </ComboBox>
+                </ctc:SettingsCard>
+
+                <ctc:SettingsCard
+                    Margin="{StaticResource SettingsCardMargin}"
                     Description="{x:Bind strings:Resources.SettingsAutoResizeDescription}"
                     Header="{x:Bind strings:Resources.SettingsAutoResizeHeader}"
                     HeaderIcon="{ui:FontIcon Glyph=&#xE799;}"

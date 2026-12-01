@@ -31,18 +31,21 @@ public sealed class LibraryService : ILibraryService
     private readonly IDatabaseService _databaseService;
     private readonly MediaViewModelFactory _mediaFactory;
     private readonly ILogger<LibraryService> _logger;
+    private readonly LibraryAvailabilityService _availability;
 
     public LibraryService(
         LibrarySettingsContext librarySettings,
         ISourceMetadataService sourceMetadataService,
         IDatabaseService databaseService,
         MediaViewModelFactory mediaFactory,
+        LibraryAvailabilityService availability,
         ILogger<LibraryService> logger)
     {
         _librarySettings = librarySettings;
         _sourceMetadataService = sourceMetadataService;
         _databaseService = databaseService;
         _mediaFactory = mediaFactory;
+        _availability = availability;
         _logger = logger;
     }
 
@@ -144,6 +147,7 @@ public sealed class LibraryService : ILibraryService
                     }
                     catch (Exception e)
                     {
+                        hasCache = false;
                         _logger.LogError(e, "Failed to resolve music library changes from the change tracker.");
                     }
                 }
@@ -176,31 +180,41 @@ public sealed class LibraryService : ILibraryService
                 }
             }
         }
-        else
+
+        var availability = await _availability.InspectAsync(songs.Select(song => song.Source), cancellationToken);
+        cancellationToken.ThrowIfCancellationRequested();
+        var cacheSongs = songs.Where(song => availability[song.Location] != LocalMediaAvailability.Missing).ToList();
+        var visibleSongs = songs.Where(song => availability[song.Location] is
+            LocalMediaAvailability.Available or LocalMediaAvailability.NotLocal).ToList();
+        // Rebuild relationships from visible files only, including the full-enumeration path.
+        albumFactory = new AlbumViewModelFactory();
+        artistFactory = new ArtistViewModelFactory();
+        foreach (MediaViewModel song in songs)
         {
-            // Cache path: build associations in one pass (fast, no async detail loading needed)
-            foreach (MediaViewModel song in songs)
-            {
-                song.IsFromLibrary = true;
-                albumFactory.AddSong(song);
-                artistFactory.AddSong(song);
-                song.Album = albumFactory.SongsToAlbums[song];
-                song.Artists = artistFactory.SongsToArtists[song].ToArray();
-                song.Album.UpdateProperties();
-            }
+            DetachMediaRelationships(song);
+            song.IsFromLibrary = availability[song.Location] is LocalMediaAvailability.Available or LocalMediaAvailability.NotLocal;
+            song.IsAvailable = song.IsFromLibrary;
+        }
+        foreach (MediaViewModel song in visibleSongs)
+        {
+            albumFactory.AddSong(song);
+            artistFactory.AddSong(song);
+            song.Album = albumFactory.SongsToAlbums[song];
+            song.Artists = artistFactory.SongsToArtists[song].ToArray();
+            song.Album.UpdateProperties();
         }
 
         var result = new MusicLibrary(
-            songs,
+            visibleSongs,
             albumFactory.Albums,
             artistFactory.Artists,
-            ExtractGenres(songs),
+            ExtractGenres(visibleSongs),
             albumFactory.UnknownAlbum,
             artistFactory.UnknownArtist);
 
-        if (!hasCache || !songs.SequenceEqual(cachedSongs))
+        if (!hasCache || changeReader is not null || !cacheSongs.SequenceEqual(cachedSongs))
         {
-            await CacheSongsAsync(library, songs, cancellationToken);
+            await CacheSongsAsync(library, cacheSongs, cancellationToken);
         }
 
         if (hasCache && changeReader != null)
@@ -253,6 +267,7 @@ public sealed class LibraryService : ILibraryService
                     }
                     catch (Exception e)
                     {
+                        hasCache = false;
                         _logger.LogError(e, "Failed to resolve video library changes from the change tracker.");
                     }
                 }
@@ -290,9 +305,19 @@ public sealed class LibraryService : ILibraryService
             }
         }
 
-        if (!hasCache || !videos.SequenceEqual(cachedVideos))
+        var availability = await _availability.InspectAsync(videos.Select(video => video.Source), cancellationToken);
+        cancellationToken.ThrowIfCancellationRequested();
+        var cacheVideos = videos.Where(video => availability[video.Location] != LocalMediaAvailability.Missing).ToList();
+        var visibleVideos = videos.Where(video => availability[video.Location] is
+            LocalMediaAvailability.Available or LocalMediaAvailability.NotLocal).ToList();
+        foreach (MediaViewModel video in videos)
         {
-            await CacheVideosAsync(library, videos, cancellationToken);
+            video.IsFromLibrary = availability[video.Location] is LocalMediaAvailability.Available or LocalMediaAvailability.NotLocal;
+            video.IsAvailable = video.IsFromLibrary;
+        }
+        if (!hasCache || changeReader is not null || !cacheVideos.SequenceEqual(cachedVideos))
+        {
+            await CacheVideosAsync(library, cacheVideos, cancellationToken);
         }
 
         if (hasCache && changeReader != null)
@@ -304,7 +329,7 @@ public sealed class LibraryService : ILibraryService
             libraryChangeTracker?.Reset();
         }
 
-        return new VideosLibrary(videos);
+        return new VideosLibrary(visibleVideos);
     }
 
     private static void DetachMediaRelationships(MediaViewModel media)
@@ -667,7 +692,11 @@ public sealed class LibraryService : ILibraryService
                 case StorageLibraryChangeType.Created:
                 case StorageLibraryChangeType.MovedIntoLibrary:
                     file = (StorageFile)await change.GetStorageItemAsync();
-                    items.Add(_mediaFactory.GetOrCreate(file));
+                    var added = _mediaFactory.GetOrCreate(file);
+                    added.UpdateSource(file);
+                    added.InvalidateFileDetails();
+                    await added.LoadDetailsAsync(_sourceMetadataService);
+                    if (!items.Contains(added)) items.Add(added);
                     break;
 
                 case StorageLibraryChangeType.Deleted:
@@ -690,12 +719,13 @@ public sealed class LibraryService : ILibraryService
                     var newMedia = _mediaFactory.GetOrCreate(file);
                     if (existing != null)
                     {
-                        var existingInfo = existing.MediaInfo;
                         DetachMediaRelationships(existing);
                         items.Remove(existing);
-                        newMedia.MediaInfo = existingInfo;
                     }
 
+                    newMedia.UpdateSource(file);
+                    newMedia.InvalidateFileDetails();
+                    await newMedia.LoadDetailsAsync(_sourceMetadataService);
                     items.Add(newMedia);
                     break;
 
@@ -704,7 +734,13 @@ public sealed class LibraryService : ILibraryService
                     file = (StorageFile)await change.GetStorageItemAsync();
                     existing = items.Find(s =>
                         s.Location.Equals(file.Path, StringComparison.OrdinalIgnoreCase));
-                    existing?.UpdateSource(file);
+                    if (existing is not null)
+                    {
+                        DetachMediaRelationships(existing);
+                        existing.UpdateSource(file);
+                        existing.InvalidateFileDetails();
+                        await existing.LoadDetailsAsync(_sourceMetadataService);
+                    }
                     break;
 
                 case StorageLibraryChangeType.EncryptionChanged:

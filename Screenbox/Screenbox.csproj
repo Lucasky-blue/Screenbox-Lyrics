@@ -67,10 +67,20 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Content Include="..\LICENSE" Link="LICENSE" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\NOTICE.md" Link="NOTICE.md" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\Screenbox.Core\Screenbox.Core.csproj" />
     <ProjectReference Include="..\Screenbox.Lively\Screenbox.Lively.csproj" />
     <ProjectReference Include="..\Screenbox.UI\Screenbox.UI.csproj" />
     <ProjectReference Include="..\Screenbox.VideoView\Screenbox.VideoView.csproj" />
+    <!-- Packaging belongs to the application. Propagating this global property
+         to libraries invokes NuGet Pack during Build and creates a target cycle. -->
+    <ProjectReference Update="@(ProjectReference)">
+      <GlobalPropertiesToRemove>%(ProjectReference.GlobalPropertiesToRemove);GenerateAppxPackageOnBuild</GlobalPropertiesToRemove>
+    </ProjectReference>
   </ItemGroup>
 
 </Project>

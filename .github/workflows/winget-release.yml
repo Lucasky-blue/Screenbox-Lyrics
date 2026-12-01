@@ -8,6 +8,7 @@ on:
 
 jobs:
   winget-release:
+    if: github.repository == 'huynhsontung/Screenbox'
     runs-on: ubuntu-latest
     steps:
       - name: Submit to Winget

@@ -37,7 +37,8 @@ public sealed partial class StorageItemViewModel : ObservableObject
         ISourceMetadataService sourceMetadataService,
         MediaViewModelFactory mediaFactory,
         ILogger<StorageItemViewModel> logger,
-        IStorageItem storageItem)
+        IStorageItem storageItem,
+        MediaViewModel? media = null)
     {
         _filesService = filesService;
         _sourceMetadataService = sourceMetadataService;
@@ -49,7 +50,7 @@ public sealed partial class StorageItemViewModel : ObservableObject
         if (storageItem is StorageFile file)
         {
             IsFile = true;
-            Media = mediaFactory.GetOrCreate(file);
+            Media = media ?? mediaFactory.GetOrCreate(file);
             Name = Media.Name;
             Path = Media.Location;
         }

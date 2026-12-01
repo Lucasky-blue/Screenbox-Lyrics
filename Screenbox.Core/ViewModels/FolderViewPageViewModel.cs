@@ -46,15 +46,27 @@ public partial class FolderViewPageViewModel : ObservableRecipient,
     private readonly List<MediaViewModel> _playableItems = [];
     private bool _isActive;
     private object? _source;
+    private readonly ILocalMediaSyncService _localSync;
+    private Task? _refreshTask;
+    private bool _refreshPending;
+    private readonly DispatcherQueueTimer _refreshTimer;
+    private readonly Dictionary<string, (LocalMediaSnapshot Snapshot, StorageItemViewModel Item)> _fileItems = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, StorageItemViewModel> _folderItems = new(StringComparer.OrdinalIgnoreCase);
+    private StorageItemQueryResult? _folderQuery;
+    private IDisposable? _watcher;
+    private IStorageQueryResultBase? _watchedQuery;
+    private int _navigationVersion;
 
     public FolderViewPageViewModel(IFilesService filesService, INavigationService navigationService,
-        StorageItemViewModelFactory storageVmFactory)
+        StorageItemViewModelFactory storageVmFactory, ILocalMediaSyncService localSync)
     {
         _filesService = filesService;
         _storageVmFactory = storageVmFactory;
         _navigationService = navigationService;
+        _localSync = localSync;
         _dispatcherQueue = DispatcherQueue.GetForCurrentThread();
         _loadingTimer = _dispatcherQueue.CreateTimer();
+        _refreshTimer = _dispatcherQueue.CreateTimer();
 
         Messenger.Register<RefreshFolderMessage>(this);
     }
@@ -62,15 +74,19 @@ public partial class FolderViewPageViewModel : ObservableRecipient,
     public void Receive(RefreshFolderMessage message)
     {
         if (!_isActive) return;
-        _dispatcherQueue.TryEnqueue(RefreshFolderContent);
+        QueueRefresh();
     }
 
     public async Task OnNavigatedTo(object? parameter)
     {
+        OnNavigatedFrom();
         _isActive = true;
+        _navigationVersion++;
         _source = parameter;
         NavData = parameter as NavigationMetadata;
-        await FetchContentAsync(NavData?.Parameter ?? parameter);
+        Items.Clear();
+        _playableItems.Clear();
+        await RefreshAsync();
     }
 
     public void OnBreadcrumbBarItemClicked(int index)
@@ -132,6 +148,17 @@ public partial class FolderViewPageViewModel : ObservableRecipient,
     public void OnNavigatedFrom()
     {
         _isActive = false;
+        _navigationVersion++;
+        _refreshTimer.Stop();
+        _loadingTimer.Stop();
+        IsLoading = false;
+        _watcher?.Dispose();
+        _watcher = null;
+        WatchQuery(null);
+        _folderQuery = null;
+        _fileItems.Clear();
+        _folderItems.Clear();
+        _refreshPending = false;
     }
 
     protected virtual void Navigate(object? parameter = null)
@@ -186,60 +213,75 @@ public partial class FolderViewPageViewModel : ObservableRecipient,
 
     private async Task FetchQueryItemAsync(StorageFileQueryResult query)
     {
-        Items.Clear();
-        _playableItems.Clear();
+        WatchQuery(query);
+        int version = _navigationVersion;
+        var result = new List<StorageItemViewModel>();
 
         uint fetchIndex = 0;
         while (_isActive)
         {
-            _loadingTimer.Debounce(() => IsLoading = true, TimeSpan.FromMilliseconds(800));
             IReadOnlyList<StorageFile> items = await query.GetFilesAsync(fetchIndex, 30);
+            if (!_isActive || version != _navigationVersion) return;
             if (items.Count == 0) break;
             fetchIndex += (uint)items.Count;
             foreach (StorageFile storageFile in items)
             {
-                StorageItemViewModel item = _storageVmFactory.GetInstance(storageFile);
-                Items.Add(item);
-                if (item.Media != null && item.Media.Source is not IExpandableMediaSource) _playableItems.Add(item.Media);
+                StorageItemViewModel item = await GetCurrentItemAsync(storageFile);
+                if (!_isActive || version != _navigationVersion) return;
+                result.Add(item);
             }
         }
 
-        _loadingTimer.Stop();
-        IsLoading = false;
-        IsEmpty = Items.Count == 0;
+        ApplyItems(result);
     }
 
+    [DynamicWindowsRuntimeCast(typeof(StorageFile))]
     private async Task FetchFolderContentAsync(StorageFolder folder)
     {
-        Items.Clear();
-        _playableItems.Clear();
-
-        StorageItemQueryResult itemQuery = _filesService.GetSupportedItems(folder);
+        int version = _navigationVersion;
+        var result = new List<StorageItemViewModel>();
+        // A query and its subscriptions belong to the navigation session, not a scan.
+        // Recreating them on every notification can restart Windows query notifications.
+        StorageItemQueryResult itemQuery;
+        if (_folderQuery is null)
+        {
+            _folderQuery = _filesService.GetSupportedItems(folder);
+            WatchQuery(_folderQuery);
+            _watcher = _localSync.Watch(new[] { folder.Path }, () => QueueRefresh(version));
+            // Enumerate the watched query once to arm its ContentsChanged notifications.
+            itemQuery = _folderQuery;
+        }
+        else
+        {
+            // A long-lived query may return cached results until Windows delivers its
+            // notification. Use a fresh, unsubscribed query for explicit/filesystem refreshes.
+            itemQuery = _filesService.GetSupportedItems(folder);
+        }
         uint fetchIndex = 0;
         while (_isActive)
         {
-            _loadingTimer.Debounce(() => IsLoading = true, TimeSpan.FromMilliseconds(800));
             IReadOnlyList<IStorageItem> items = await itemQuery.GetItemsAsync(fetchIndex, 30);
+            if (!_isActive || version != _navigationVersion) return;
             if (items.Count == 0) break;
             fetchIndex += (uint)items.Count;
             foreach (IStorageItem storageItem in items)
             {
-                StorageItemViewModel item = _storageVmFactory.GetInstance(storageItem);
-                Items.Add(item);
-                if (item.Media != null && item.Media.Source is not IExpandableMediaSource) _playableItems.Add(item.Media);
+                StorageItemViewModel item = storageItem is StorageFile file
+                    ? await GetCurrentItemAsync(file) : GetFolderItem(storageItem);
+                if (!item.IsFile) await item.UpdateCaptionAsync();
+                if (!_isActive || version != _navigationVersion) return;
+                result.Add(item);
             }
         }
 
-        _loadingTimer.Stop();
-        IsLoading = false;
-        IsEmpty = Items.Count == 0;
+        ApplyItems(result);
     }
 
     private async Task FetchFolderContentAsync(StorageLibrary library)
     {
         if (library.Folders.Count <= 0)
         {
-            IsEmpty = true;
+            ApplyItems([]);
             return;
         }
 
@@ -254,20 +296,122 @@ public partial class FolderViewPageViewModel : ObservableRecipient,
         }
         else
         {
-            Items.Clear();
+            int version = _navigationVersion;
+            var result = new List<StorageItemViewModel>();
             foreach (StorageFolder folder in library.Folders)
             {
-                StorageItemViewModel item = _storageVmFactory.GetInstance(folder);
-                Items.Add(item);
+                StorageItemViewModel item = GetFolderItem(folder);
                 await item.UpdateCaptionAsync();
+                if (!_isActive || version != _navigationVersion) return;
+                result.Add(item);
             }
 
-            IsEmpty = Items.Count == 0;
+            ApplyItems(result);
         }
+    }
+
+    private StorageItemViewModel GetFolderItem(IStorageItem folder)
+    {
+        if (_folderItems.TryGetValue(folder.Path, out var item) &&
+            item.Name == folder.Name && item.DateCreated == folder.DateCreated) return item;
+        return _folderItems[folder.Path] = _storageVmFactory.GetInstance(folder);
+    }
+
+    private void ApplyItems(IReadOnlyList<StorageItemViewModel> result)
+    {
+        // Identical snapshots emit no collection events: retain selection, containers and covers.
+        Items.SyncItems(result);
+        _playableItems.Clear();
+        _playableItems.AddRange(result.Select(item => item.Media)
+            .OfType<MediaViewModel>().Where(media => media.Source is not IExpandableMediaSource));
+        IsEmpty = Items.Count == 0;
     }
 
     private async void RefreshFolderContent()
     {
-        await FetchContentAsync(NavData?.Parameter ?? _source);
+        await RefreshAsync();
+    }
+
+    /// <summary>Coalesces concurrent requests into one pending scan; navigation invalidates older results.</summary>
+    public Task RefreshAsync()
+    {
+        if (!_isActive) return Task.CompletedTask;
+        _refreshPending = true;
+        if (_refreshTask is not { IsCompleted: false }) _refreshTask = RefreshPendingAsync();
+        return _refreshTask;
+    }
+
+    private async Task RefreshPendingAsync()
+    {
+        while (_isActive && _refreshPending)
+        {
+            _refreshPending = false;
+            await RefreshOnceAsync();
+        }
+    }
+
+    private async Task RefreshOnceAsync()
+    {
+        int version = _navigationVersion;
+        try
+        {
+            if (!_isActive || version != _navigationVersion) return;
+            // Background scans keep the existing view visible, even when enumeration is slow.
+            if (Items.Count == 0)
+                _loadingTimer.Debounce(() => IsLoading = true, TimeSpan.FromMilliseconds(800));
+            await FetchContentAsync(NavData?.Parameter ?? _source);
+            if (!_isActive || version != _navigationVersion) return;
+            var visiblePaths = Items.Select(item => item.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            foreach (string path in _fileItems.Keys.Where(path => !visiblePaths.Contains(path)).ToArray()) _fileItems.Remove(path);
+            foreach (string path in _folderItems.Keys.Where(path => !visiblePaths.Contains(path)).ToArray()) _folderItems.Remove(path);
+        }
+        catch (Exception e) when (e is System.IO.IOException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException)
+        {
+            // Removed/offline folders must not leave a playable stale snapshot on screen.
+            if (version == _navigationVersion)
+            {
+                ApplyItems([]);
+            }
+        }
+        finally
+        {
+            _loadingTimer.Stop();
+            IsLoading = false;
+        }
+    }
+
+    private async Task<StorageItemViewModel> GetCurrentItemAsync(StorageFile file)
+    {
+        int version = _navigationVersion;
+        LocalMediaSnapshot snapshot = await _localSync.InspectAsync(file.Path);
+        if (!_isActive || version != _navigationVersion) return _storageVmFactory.GetInstance(file);
+        if (_fileItems.TryGetValue(file.Path, out var cached) && cached.Snapshot == snapshot) return cached.Item;
+        StorageItemViewModel item = await _storageVmFactory.GetRefreshedInstanceAsync(file, cached.Item?.Media);
+        if (_isActive && version == _navigationVersion) _fileItems[file.Path] = (snapshot, item);
+        return item;
+    }
+
+    private void WatchQuery(IStorageQueryResultBase? query)
+    {
+        if (_watchedQuery == query) return;
+        if (_watchedQuery is not null) _watchedQuery.ContentsChanged -= OnQueryChanged;
+        _watchedQuery = query;
+        if (query is not null) query.ContentsChanged += OnQueryChanged;
+    }
+
+    private void OnQueryChanged(IStorageQueryResultBase sender, object args)
+    {
+        if (ReferenceEquals(sender, _watchedQuery)) QueueRefresh();
+    }
+
+    private void QueueRefresh() => QueueRefresh(_navigationVersion);
+
+    private void QueueRefresh(int version)
+    {
+        _dispatcherQueue.TryEnqueue(() =>
+        {
+            if (_isActive && version == _navigationVersion)
+                _refreshTimer.Debounce(RefreshFolderContent, TimeSpan.FromMilliseconds(500));
+        });
     }
 }

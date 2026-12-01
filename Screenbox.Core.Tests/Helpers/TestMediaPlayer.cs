@@ -52,7 +52,13 @@ public partial class TestMediaPlayer : IMediaPlayer
     public IPlaybackItem? PlaybackItem { get; set; }
 
     public void Close() { }
-    public void Play() => PlaybackState = MediaPlaybackState.Playing;
+    public int PlayCallCount { get; private set; }
+
+    public void Play()
+    {
+        PlayCallCount++;
+        PlaybackState = MediaPlaybackState.Playing;
+    }
     public void Pause() => PlaybackState = MediaPlaybackState.Paused;
     public void StepForwardOneFrame() { }
     public void StepBackwardOneFrame() { }

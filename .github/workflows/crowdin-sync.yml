@@ -11,6 +11,7 @@ permissions:
 
 jobs:
   synchronize-with-crowdin:
+    if: github.repository == 'huynhsontung/Screenbox'
     runs-on: ubuntu-latest
 
     steps:

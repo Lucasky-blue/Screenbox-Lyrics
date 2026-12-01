@@ -25,6 +25,9 @@ public sealed class HomePageViewModelTests
     {
         public Task LoadAsync(bool forceReload = false) => Task.CompletedTask;
         public Task LoadDetailsAsync() => Task.CompletedTask;
+        public Task SynchronizeAsync() => Task.CompletedTask;
+        public void StartWatching() { }
+        public void StopWatching() { }
         public Task RemoveAsync(IRecentItem item) => Task.CompletedTask;
         public Task ClearAsync() => Task.CompletedTask;
     }

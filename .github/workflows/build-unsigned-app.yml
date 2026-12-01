@@ -17,6 +17,7 @@ on:
 
 jobs:
   build:
+    if: github.repository == 'huynhsontung/Screenbox'
     runs-on: windows-latest
     permissions:
       actions: write

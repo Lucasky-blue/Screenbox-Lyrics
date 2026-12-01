@@ -1,6 +1,7 @@
 using CommunityToolkit.Mvvm.Messaging;
 using CommunityToolkit.Mvvm.Messaging.Messages;
 using Screenbox.Core.Contexts;
+using Screenbox.Core.Enums;
 using Screenbox.Core.Messages;
 using Screenbox.Core.Services;
 using Screenbox.Core.Tests.Helpers;
@@ -10,6 +11,45 @@ namespace Screenbox.Core.Tests.Contexts;
 
 public partial class SettingsContextTests
 {
+    [Test]
+    public async Task LyricsAlignment_Default_IsCenter()
+    {
+        var context = new PlayerSettingsContext(new MemorySettingsStorage());
+        await Assert.That(context.LyricsAlignment).IsEqualTo(LyricsAlignmentOption.Center);
+    }
+
+    [Test]
+    [Arguments(LyricsAlignmentOption.Center)]
+    [Arguments(LyricsAlignmentOption.Left)]
+    [Arguments(LyricsAlignmentOption.Right)]
+    public async Task LyricsAlignment_PersistsAcrossContextsAndNotifiesOnce(LyricsAlignmentOption alignment)
+    {
+        var storage = new MemorySettingsStorage();
+        var context = new PlayerSettingsContext(storage);
+        int changes = 0;
+        string? property = null;
+        context.PropertyChanged += (_, e) => { changes++; property = e.PropertyName; };
+        context.LyricsAlignment = alignment;
+        context.LyricsAlignment = alignment;
+        await Assert.That(changes).IsEqualTo(1);
+        await Assert.That(property).IsEqualTo(nameof(PlayerSettingsContext.LyricsAlignment));
+        await Assert.That(storage.GetValue("Player/LyricsAlignment", -1)).IsEqualTo((int)alignment);
+        await Assert.That(new PlayerSettingsContext(storage).LyricsAlignment).IsEqualTo(alignment);
+    }
+
+    [Test]
+    [Arguments(-1)]
+    [Arguments(999)]
+    public async Task LyricsAlignment_InvalidStoredValue_FallsBackToCenter(int value)
+    {
+        var storage = new MemorySettingsStorage();
+        storage.SetValue("Player/LyricsAlignment", value);
+        var context = new PlayerSettingsContext(storage);
+        await Assert.That(context.LyricsAlignment).IsEqualTo(LyricsAlignmentOption.Center);
+        context.LyricsAlignment = (LyricsAlignmentOption)value;
+        await Assert.That(storage.GetValue("Player/LyricsAlignment", -1)).IsEqualTo(0);
+    }
+
     [Test]
     public async Task PlayerSettingsContext_WhenPropertyChanged_UpdatesStorageAndNotifies()
     {

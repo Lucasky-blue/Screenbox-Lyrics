@@ -4,6 +4,8 @@ using Screenbox.Behaviors;
 using Screenbox.Commands;
 using Screenbox.Converters;
 using Screenbox.Core;
+using Screenbox.Core.Enums;
+using Screenbox.Core.MediaSources;
 using Screenbox.Core.ViewModels;
 using Screenbox.Helpers;
 using Windows.UI.Xaml;
@@ -89,6 +91,8 @@ public sealed partial class MediaMenuFlyout : MenuFlyout
     public IList<MenuFlyoutItemBase> AdditionalItems { get; }
 
     private readonly SetPlaybackOptionsCommand _setPlaybackOptionsCommand = new();
+    private readonly VideoCoverCommand _chooseVideoCoverCommand = new();
+    private readonly VideoCoverCommand _removeVideoCoverCommand = new(remove: true);
 
     /// <summary>
     /// Initializes a new instance of the <see cref="MediaMenuFlyout"/> class.
@@ -122,6 +126,16 @@ public sealed partial class MediaMenuFlyout : MenuFlyout
             StorageItemViewModel storageItem => storageItem.Media?.IsPlaying ?? false,
             _ => false,
         };
+
+        bool isLocalVideo = mediaVm is { MediaType: MediaPlaybackType.Video, Source: IFileMediaSource };
+        ChooseVideoCoverItem.Text = Strings.Resources.ChooseVideoCover;
+        ChooseVideoCoverItem.Command = _chooseVideoCoverCommand;
+        ChooseVideoCoverItem.CommandParameter = mediaVm;
+        ChooseVideoCoverItem.Visibility = isLocalVideo ? Visibility.Visible : Visibility.Collapsed;
+        RemoveVideoCoverItem.Text = Strings.Resources.RemoveVideoCover;
+        RemoveVideoCoverItem.Command = _removeVideoCoverCommand;
+        RemoveVideoCoverItem.CommandParameter = mediaVm;
+        RemoveVideoCoverItem.Visibility = isLocalVideo ? Visibility.Visible : Visibility.Collapsed;
 
         // MenuFlyout Behavior 
         AddToPlaylistFlyoutBehavior.TargetSubItem = AddToPlaylistSubItem;

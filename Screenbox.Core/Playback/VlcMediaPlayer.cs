@@ -233,6 +233,8 @@ public sealed class VlcMediaPlayer : IMediaPlayer
             {
                 VlcPlayer.Stop();
                 if (_playbackItem != null) RemoveItemHandlers(_playbackItem);
+                VlcPlayer.Media = null;
+                _readyToPlay = false;
                 _playbackItem = null;
             }
             else

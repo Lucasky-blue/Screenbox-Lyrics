@@ -20,6 +20,49 @@ namespace Screenbox.Core.Tests.ViewModels;
 
 public partial class MediaViewModelTests
 {
+    [Test]
+    public async Task InvalidateFileDetails_RemovesOldTagsAndArtwork_PreservesPlaybackIdentity()
+    {
+        var source = new FileMediaSource(@"C:\music\song.mp3");
+        var vm = new MediaViewModel(source) { IsMediaActive = true, IsPlaying = true };
+        var old = new MediaInfo(MediaPlaybackType.Music, new MusicInfo
+        {
+            Title = "Old title", Artist = "Old artist", Album = "Old album", Duration = TimeSpan.FromMinutes(3)
+        }, new VideoInfo()) { ArtworkUri = new Uri("https://example.com/old.jpg") };
+        await vm.LoadDetailsAsync((ISourceMetadataService)new TestMetadataService(old));
+        vm.InvalidateFileDetails();
+        await vm.LoadDetailsAsync((ISourceMetadataService)new TestMetadataService(new MediaInfo(MediaPlaybackType.Music)));
+        await Assert.That(vm.Name).IsEqualTo(source.Name);
+        await Assert.That(vm.Caption).IsEqualTo(string.Empty);
+        await Assert.That(vm.Duration).IsEqualTo(TimeSpan.Zero);
+        await Assert.That(vm.MediaInfo.ArtworkUri).IsNull();
+        await Assert.That(vm.MediaInfo.MusicProperties.Artist).IsEqualTo(string.Empty);
+        await Assert.That(vm.IsPlaying).IsTrue();
+        await Assert.That(vm.IsMediaActive).IsTrue();
+        await Assert.That(vm.Source).IsSameReferenceAs(source);
+    }
+
+    private sealed class DelayedMetadata : ISourceMetadataService
+    {
+        public TaskCompletionSource<MediaInfo?> Result { get; } = new();
+        public Task<MediaInfo?> GetMediaInfoAsync(IMediaSource source, CancellationToken cancellationToken = default) => Result.Task;
+        public Task<(string? Artist, TimeSpan Duration)> GetSummaryPropertiesAsync(IMediaSource source, CancellationToken cancellationToken = default) =>
+            Task.FromResult<(string?, TimeSpan)>((null, TimeSpan.Zero));
+    }
+
+    [Test]
+    public async Task InvalidateFileDetails_RejectsOldInFlightMetadata()
+    {
+        var vm = new MediaViewModel(new FileMediaSource(@"C:\music\song.mp3"));
+        var delayed = new DelayedMetadata();
+        Task oldLoad = vm.LoadDetailsAsync(delayed);
+        vm.InvalidateFileDetails();
+        await vm.LoadDetailsAsync((ISourceMetadataService)new TestMetadataService(new MediaInfo(MediaPlaybackType.Music, title: "New")));
+        delayed.Result.SetResult(new MediaInfo(MediaPlaybackType.Music, title: "Stale"));
+        await oldLoad;
+        await Assert.That(vm.Name).IsEqualTo("New");
+    }
+
     private sealed partial class DummyPlaybackItem : IPlaybackItem
     {
         public IMediaSource Source { get; init; } = null!;
@@ -231,6 +274,45 @@ public partial class MediaViewModelTests
             LastSource = source;
             return Task.FromResult<IRandomAccessStream?>(null);
         }
+    }
+
+    private sealed class DelayedThumbnailService : IMediaThumbnailService
+    {
+        public TaskCompletionSource<IRandomAccessStream?> Result { get; } = new();
+        public Task<IRandomAccessStream?> GetThumbnailStreamAsync(IMediaSource source,
+            uint requestedSize = 1280, CancellationToken cancellationToken = default) => Result.Task;
+    }
+
+    [Test]
+    public async Task RefreshThumbnailAsync_RejectsOldInflightImageAndPreservesMetadata()
+    {
+        var source = new FileMediaSource(@"C:\video.mp4");
+        var vm = new MediaViewModel(source, new MediaInfo(MediaPlaybackType.Video, title: "Keep title"))
+        {
+            IsPlaying = true
+        };
+        var info = vm.MediaInfo;
+        var delayed = new DelayedThumbnailService();
+        Task old = vm.LoadThumbnailAsync(delayed);
+        var fresh = new FakeThumbnailService();
+        await vm.RefreshThumbnailAsync(fresh);
+        // The stale result must be rejected before creating any XAML object.
+        delayed.Result.SetResult(new InMemoryRandomAccessStream());
+        await old;
+        await Assert.That(vm.Thumbnail).IsNull();
+        await Assert.That(fresh.CallCount).IsEqualTo(1);
+        await Assert.That(vm.MediaInfo).IsSameReferenceAs(info);
+        await Assert.That(vm.Source).IsSameReferenceAs(source);
+        await Assert.That(vm.IsPlaying).IsTrue();
+    }
+
+    [Test]
+    public async Task LoadThumbnailAsync_LocalVideoDoesNotUseUnvalidatedMetadataArtworkFallback()
+    {
+        var vm = new MediaViewModel(new FileMediaSource(@"C:\video.mp4"),
+            new MediaInfo(MediaPlaybackType.Video) { ArtworkUri = new Uri("https://example.com/old.jpg") });
+        await vm.LoadThumbnailAsync(new FakeThumbnailService());
+        await Assert.That(vm.Thumbnail).IsNull();
     }
 
     [Test]

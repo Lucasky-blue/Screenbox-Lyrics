@@ -278,6 +278,12 @@
 
                 <MenuFlyoutSeparator x:Name="ExtraOptionsSeparator" Visibility="Collapsed" />
                 <MenuFlyoutItem
+                    x:Name="AudioAndCaptionMenuItem"
+                    Click="AudioAndCaptionMenuItem_OnClick"
+                    Icon="{ui:FontIcon Glyph=&#xED1F;}"
+                    Text="{x:Bind strings:Resources.AudioAndCaption, Mode=OneTime}"
+                    Visibility="Collapsed" />
+                <MenuFlyoutItem
                     x:Name="CompactOverlayMenuItem"
                     AccessKey="{x:Bind strings:KeyboardResources.MenuItemCompactOverlayKey}"
                     Command="{x:Bind ViewModel.ToggleCompactLayoutCommand}"
@@ -650,6 +656,7 @@
                         <Setter Target="CompactOverlayButton.Visibility" Value="Collapsed" />
                         <Setter Target="FullscreenButton.Visibility" Value="Collapsed" />
                         <Setter Target="ExtraOptionsSeparator.Visibility" Value="Visible" />
+                        <Setter Target="AudioAndCaptionMenuItem.Visibility" Value="Visible" />
                         <Setter Target="FullscreenMenuItem.Visibility" Value="Visible" />
                         <Setter Target="FullscreenMenuItemKeyboardAccelerator.IsEnabled" Value="True" />
                         <Setter Target="FullscreenMenuItemFnKeyboardAccelerator.IsEnabled" Value="True" />

@@ -5,6 +5,8 @@ using CommunityToolkit.Mvvm.Input;
 using CommunityToolkit.Mvvm.Messaging;
 using CommunityToolkit.Mvvm.Messaging.Messages;
 using Screenbox.Core.Contexts;
+using Screenbox.Core.Coordinators;
+using Microsoft.Extensions.Logging;
 using Screenbox.Core.Enums;
 using Screenbox.Core.Messages;
 using Screenbox.Core.Models;
@@ -22,10 +24,16 @@ public sealed partial class MusicPageViewModel : ObservableRecipient,
 
     private readonly LibraryContext _libraryContext;
     private readonly DispatcherQueue _dispatcherQueue;
+    private readonly ILibraryCoordinator _libraryCoordinator;
+    private readonly ILogger<MusicPageViewModel> _logger;
+    private bool _refreshing;
 
-    public MusicPageViewModel(LibraryContext libraryContext)
+    public MusicPageViewModel(LibraryContext libraryContext, ILibraryCoordinator libraryCoordinator,
+        ILogger<MusicPageViewModel> logger)
     {
         _libraryContext = libraryContext;
+        _libraryCoordinator = libraryCoordinator;
+        _logger = logger;
         _dispatcherQueue = DispatcherQueue.GetForCurrentThread();
         HasContent = true;
 
@@ -41,6 +49,26 @@ public sealed partial class MusicPageViewModel : ObservableRecipient,
     {
         HasContent = _libraryContext.Music.Songs.Count > 0 || _libraryContext.IsLoadingMusic;
         AddFolderCommand.NotifyCanExecuteChanged();
+    }
+
+    /// <summary>Rechecks cached library files when returning to the music page.</summary>
+    public async Task RefreshAsync()
+    {
+        if (_refreshing) return;
+        _refreshing = true;
+        try
+        {
+            await _libraryCoordinator.FetchMusicAsync();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Could not refresh the music page.");
+        }
+        finally
+        {
+            _refreshing = false;
+            UpdateSongs();
+        }
     }
 
     /// <summary>

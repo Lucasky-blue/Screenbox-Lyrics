@@ -343,6 +343,13 @@
             </Grid>
         </ctc:ConstrainedBox>
 
+        <controls:MusicPresentation
+            x:Name="LyricsPanel"
+            Grid.Row="0"
+            Grid.RowSpan="3"
+            x:Load="False"
+            Visibility="Collapsed" />
+
         <Button
             x:Name="RestorePlayerButton"
             Grid.Row="0"

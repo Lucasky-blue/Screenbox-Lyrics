@@ -59,6 +59,7 @@ public sealed partial class HomePageViewModel : ObservableRecipient,
     private readonly GeneralSettingsContext _generalSettings;
     private readonly IQueueService _queueService;
     private readonly DispatcherQueue _dispatcherQueue;
+    private bool _loaded;
 
     public HomePageViewModel(
         RecentContext recentContext,
@@ -100,16 +101,34 @@ public sealed partial class HomePageViewModel : ObservableRecipient,
 
     public async void OnLoaded()
     {
+        _loaded = true;
         if (_generalSettings.ShowRecent)
         {
-            Recent.SyncItems(_recentContext.Recent);
             await _recentMediaCoordinator.LoadAsync();
+            if (!_loaded) return;
+            _recentMediaCoordinator.StartWatching();
+            await _recentMediaCoordinator.SynchronizeAsync();
+            if (!_loaded) return;
+            Recent.SyncItems(_recentContext.Recent);
             await _recentMediaCoordinator.LoadDetailsAsync();
         }
         else
         {
             Recent.Clear();
         }
+    }
+
+    /// <summary>Stops local observers when the Home page is no longer displayed.</summary>
+    public void OnUnloaded()
+    {
+        _loaded = false;
+        _recentMediaCoordinator.StopWatching();
+    }
+
+    /// <summary>Recovers missed notifications after suspension or disconnected storage.</summary>
+    public async Task SynchronizeAsync()
+    {
+        if (_loaded && _generalSettings.ShowRecent) await _recentMediaCoordinator.SynchronizeAsync();
     }
 
     private void Selection_OnPropertyChanged(object? sender, PropertyChangedEventArgs e)

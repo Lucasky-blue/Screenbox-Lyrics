@@ -3,6 +3,26 @@ Do Not Translate or Localize
 
 This software incorporates third party material from the projects listed below.
 
+## LibVLC.UWP (native runtime and plugins)
+
+The native runtime is distinct from the LibVLCSharp managed wrapper below.
+This build uses the GPL fork **LibVLC.UWP 3.0.23-2611240812** by
+VideoLAN and huynhsontung. Its NuGet metadata declares **GPL-2.0-or-later**.
+
+**Packaging source**: https://github.com/huynhsontung/libvlc-nuget
+
+**Package repository commit**: `188943e6dffd90a2bf57beaaa318e168db995887`
+
+**VLC source project**: https://code.videolan.org/videolan/vlc
+
+Screenbox is distributed under GPL v3; see the accompanying `LICENSE`.
+The native package includes codec and other third-party plugins with their own
+copyrights and license terms. These links identify provenance, but do not by
+themselves fulfill all corresponding-source distribution obligations. Before
+publishing binaries, the distributor must verify and provide the corresponding
+source/build materials and required notices for the exact native build and its
+dependencies, as well as the modified Screenbox source. See `docs/RELEASE.md`.
+
 ## LibVLCSharp
 
 **Source**: [https://github.com/videolan/libvlcsharp](https://github.com/videolan/libvlcsharp)

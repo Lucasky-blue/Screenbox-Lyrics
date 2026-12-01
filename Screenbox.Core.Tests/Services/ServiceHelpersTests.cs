@@ -42,6 +42,9 @@ public class ServiceHelpersTests
         await Assert.That(subtitleService).IsNotNull();
         await Assert.That(subtitleService).IsTypeOf<SubtitleService>();
 
+        ILyricsService lyricsService = provider.GetRequiredService<ILyricsService>();
+        await Assert.That(lyricsService).IsTypeOf<LyricsService>();
+
         IMediaSourceFactory mediaSourceFactory = provider.GetRequiredService<IMediaSourceFactory>();
         await Assert.That(mediaSourceFactory).IsNotNull();
         await Assert.That(mediaSourceFactory).IsTypeOf<MediaSourceFactory>();

@@ -65,6 +65,8 @@ jobs:
         run: C:\BuildOutput\Screenbox.Core.Tests.exe
 
   build:
+    # Upstream packaging changes the identity; never run it for the Lyrics fork.
+    if: github.repository == 'huynhsontung/Screenbox'
     runs-on: windows-latest
     permissions:
       actions: write

@@ -16,7 +16,7 @@ using Screenbox.Core.ViewModels;
 
 namespace Screenbox.Core.Tests.Coordinators;
 
-public sealed class RecentMediaCoordinatorTests
+public sealed partial class RecentMediaCoordinatorTests
 {
     private sealed class FlakyDatabaseService : IDatabaseService
     {
@@ -104,7 +104,8 @@ public sealed class RecentMediaCoordinatorTests
         RecentContext RecentContext,
         LibraryContext LibraryContext,
         PlaylistsContext PlaylistsContext,
-        GeneralSettingsContext GeneralSettings) CreateCoordinatorWithDb(IDatabaseService dbService)
+        GeneralSettingsContext GeneralSettings) CreateCoordinatorWithDb(IDatabaseService dbService, ILocalMediaSyncService? localSync = null,
+        ISourceMetadataService? metadata = null)
     {
         var messenger = new StrongReferenceMessenger();
         var recentContext = new RecentContext(messenger);
@@ -122,9 +123,10 @@ public sealed class RecentMediaCoordinatorTests
             dbService,
             filesService,
             mediaFactory,
-            new TestMetadataService(),
+            metadata ?? new TestMetadataService(),
             null!,
             NullLogger<RecentMediaCoordinator>.Instance,
+            localSync ?? new LocalMediaSyncService(),
             messenger,
             () => new PlaylistViewModel(null!, null!, null!, NullLogger<PlaylistViewModel>.Instance, messenger));
 
@@ -171,6 +173,76 @@ public sealed class RecentMediaCoordinatorTests
 
         await Assert.That(recentContext.Recent.Count).IsEqualTo(3);
         await Assert.That(((RecentMediaItemViewModel)recentContext.Recent[0]).Media).IsSameReferenceAs(track3);
+    }
+
+    private sealed partial class FakeLocalSync : ILocalMediaSyncService, IDisposable
+    {
+        public LocalMediaAvailability Availability { get; set; }
+        public Task<LocalMediaSnapshot> InspectAsync(string location, string? token = null) => Task.FromResult(new LocalMediaSnapshot(Availability));
+        public IDisposable Watch(IEnumerable<string> locations, Action changed) => this;
+        public void Dispose() { }
+    }
+
+    [Test]
+    public async Task SynchronizeAsync_ChangedFileReloadsMetadata_ButUnchangedFileDoesNot()
+    {
+        using var fixture = new TestDirectoryFixture();
+        var metadata = new TestMetadataService();
+        var db = new DatabaseService(NullLogger<DatabaseService>.Instance) { DbFolderPath = fixture.DirectoryPath };
+        await db.InitializeAsync();
+        var (coordinator, recent, _, _, _) = CreateCoordinatorWithDb(db, metadata: metadata);
+        string path = System.IO.Path.Combine(fixture.DirectoryPath, "track.mp3");
+        await System.IO.File.WriteAllTextAsync(path, "first version");
+        var media = new MediaViewModel(new FileMediaSource(path));
+        await coordinator.HandleQueueSessionStartedAsync(QueueOrigin.ForSingleMedia(media), media);
+        await coordinator.SynchronizeAsync();
+        int initialCalls = metadata.CallCount;
+        await Assert.That(initialCalls > 0).IsTrue();
+        await coordinator.SynchronizeAsync();
+        await Assert.That(metadata.CallCount).IsEqualTo(initialCalls);
+        await System.IO.File.WriteAllTextAsync(path, "replacement version with different size");
+        await coordinator.SynchronizeAsync();
+        await Assert.That(metadata.CallCount).IsEqualTo(initialCalls + 1);
+        await Assert.That(((RecentMediaItemViewModel)recent.Recent[0]).Media).IsSameReferenceAs(media);
+    }
+
+    [Test]
+    public async Task SynchronizeAsync_OfflineOrDeniedFolderIsHidden_AndRecoversWithoutLosingHistory()
+    {
+        using var fixture = new TestDirectoryFixture();
+        var db = new DatabaseService(NullLogger<DatabaseService>.Instance) { DbFolderPath = fixture.DirectoryPath };
+        await db.InitializeAsync();
+        var sync = new FakeLocalSync { Availability = LocalMediaAvailability.Unavailable };
+        var (coordinator, recent, _, _, _) = CreateCoordinatorWithDb(db, sync);
+        await coordinator.HandleQueueSessionStartedAsync(QueueOrigin.ForMediaCollection("Folder", @"Z:\Music"));
+        await coordinator.SynchronizeAsync();
+        await Assert.That(recent.Recent.Count).IsEqualTo(0);
+        await Assert.That((await db.LoadRecentEntriesAsync()).Count).IsEqualTo(1);
+        sync.Availability = LocalMediaAvailability.Available;
+        await coordinator.SynchronizeAsync();
+        await Assert.That(recent.Recent.Count).IsEqualTo(1);
+        await Assert.That((await db.LoadRecentEntriesAsync()).Count).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task SynchronizeAsync_DeletedWhileClosed_RemovesOnlyTrackedEntry()
+    {
+        using var fixture = new TestDirectoryFixture();
+        var (coordinator, recent, _, _, db, _) = CreateCoordinator(fixture.DirectoryPath);
+        await db.InitializeAsync();
+        string path = System.IO.Path.Combine(fixture.DirectoryPath, "deleted.mp3");
+        string sibling = System.IO.Path.Combine(fixture.DirectoryPath, "not-imported.mp3");
+        await System.IO.File.WriteAllTextAsync(path, "media");
+        await System.IO.File.WriteAllTextAsync(sibling, "not imported");
+        var media = new MediaViewModel(new FileMediaSource(path));
+        await coordinator.HandleQueueSessionStartedAsync(QueueOrigin.ForSingleMedia(media), media);
+        System.IO.File.Delete(path);
+        var (restarted, reloaded, _, _, _) = CreateCoordinatorWithDb(db);
+        await restarted.LoadAsync();
+        await restarted.SynchronizeAsync();
+        await Assert.That(reloaded.Recent.Count).IsEqualTo(0);
+        await Assert.That((await db.LoadRecentEntriesAsync()).Count).IsEqualTo(0);
+        await Assert.That(System.IO.File.Exists(sibling)).IsTrue();
     }
 
     [Test]

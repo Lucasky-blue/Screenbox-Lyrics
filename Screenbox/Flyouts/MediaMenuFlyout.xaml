@@ -82,6 +82,17 @@
         </MenuFlyoutItem.Icon>
     </MenuFlyoutItem>
 
+    <MenuFlyoutItem x:Name="ChooseVideoCoverItem" Visibility="Collapsed">
+        <MenuFlyoutItem.Icon>
+            <SymbolIcon Symbol="Pictures" />
+        </MenuFlyoutItem.Icon>
+    </MenuFlyoutItem>
+    <MenuFlyoutItem x:Name="RemoveVideoCoverItem" Visibility="Collapsed">
+        <MenuFlyoutItem.Icon>
+            <SymbolIcon Symbol="Clear" />
+        </MenuFlyoutItem.Icon>
+    </MenuFlyoutItem>
+
     <!--  ┌─────────────────────────────────────────┐  -->
     <!--  |                                         |  -->
     <!--  | Additional Items will be inserted here. |  -->

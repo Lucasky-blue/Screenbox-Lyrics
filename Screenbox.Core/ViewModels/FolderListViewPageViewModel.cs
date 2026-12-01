@@ -10,8 +10,8 @@ public sealed partial class FolderListViewPageViewModel : FolderViewPageViewMode
 
     public FolderListViewPageViewModel(IFilesService filesService,
         INavigationService navigationService,
-        StorageItemViewModelFactory storageVmFactory) :
-        base(filesService, navigationService, storageVmFactory)
+        StorageItemViewModelFactory storageVmFactory, ILocalMediaSyncService localSync) :
+        base(filesService, navigationService, storageVmFactory, localSync)
     {
         _navigationService = navigationService;
     }

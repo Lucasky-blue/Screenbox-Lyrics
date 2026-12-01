@@ -142,7 +142,7 @@
                 </ListView.Header>
                 <ListView.Footer>
                     <ListViewItem
-                        Content="{x:Bind strings:Resources.AddSubtitle}"
+                        x:Name="ImportTextTrackItem"
                         KeyUp="AddSubtitleListViewFooterItem_OnKeyUp"
                         Tapped="AddSubtitleListViewFooterItem_OnTapped" />
                 </ListView.Footer>

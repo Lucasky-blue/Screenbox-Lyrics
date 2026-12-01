@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
+using System.Windows.Input;
 using CommunityToolkit.Mvvm.DependencyInjection;
 using Screenbox.Core.Enums;
 using Screenbox.Core.Helpers;
@@ -43,11 +44,27 @@ public sealed partial class CompositeTrackPicker : UserControl
 
     internal PlaybackSessionViewModel PlaybackSession { get; }
 
+    private ICommand? _lyricsImportCommand;
+
+    /// <summary>Reuses the subtitle import row for lyrics while the owner plays audio.</summary>
+    internal void SetLyricsImportCommand(ICommand? command)
+    {
+        _lyricsImportCommand = command;
+        ImportTextTrackItem.Content = command is null ? Strings.Resources.AddSubtitle : Strings.Resources.OpenLyrics;
+    }
+
+    private void ImportTextTrack()
+    {
+        ICommand command = _lyricsImportCommand ?? ViewModel.AddSubtitleCommand;
+        if (command.CanExecute(null)) command.Execute(null);
+    }
+
     public CompositeTrackPicker()
     {
         this.InitializeComponent();
         DataContext = Ioc.Default.GetRequiredService<CompositeTrackPickerViewModel>();
         PlaybackSession = Ioc.Default.GetRequiredService<PlaybackSessionViewModel>();
+        SetLyricsImportCommand(null);
 
         ViewModel.SubtitleTracks.CollectionChanged += (_, _) => RebuildSubtitleDisplayList();
         ViewModel.AudioTracks.CollectionChanged += (_, _) => RebuildAudioDisplayList();
@@ -65,7 +82,7 @@ public sealed partial class CompositeTrackPicker : UserControl
 
     private void AddSubtitleListViewFooterItem_OnTapped(object sender, TappedRoutedEventArgs e)
     {
-        ViewModel.AddSubtitleCommand.Execute(null);
+        ImportTextTrack();
         e.Handled = true;
     }
 
@@ -74,7 +91,7 @@ public sealed partial class CompositeTrackPicker : UserControl
         if (e.Key is not (VirtualKey.Enter or VirtualKey.Space or VirtualKey.GamepadA))
             return;
 
-        ViewModel.AddSubtitleCommand.Execute(null);
+        ImportTextTrack();
         e.Handled = true;
     }
 

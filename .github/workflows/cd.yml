@@ -24,6 +24,7 @@ on:
 
 jobs:
   build:
+    if: github.repository == 'huynhsontung/Screenbox'
     runs-on: windows-latest
     permissions:
       actions: write
@@ -146,6 +147,7 @@ jobs:
           archive: false
 
   release:
+    if: github.repository == 'huynhsontung/Screenbox'
     needs: build
     runs-on: ubuntu-latest
     permissions:

@@ -13,6 +13,7 @@ namespace Screenbox.Core.Contexts;
 public sealed partial class PlayerSettingsContext : SettingsContextBase<PlayerSettingsContext>
 {
     private const string AutoResizeKey = "Player/AutoResize";
+    private const string LyricsAlignmentKey = "Player/LyricsAlignment";
     private const string ShowControlsKey = "Player/ShowControls";
     private const string ControlsHideDelayKey = "Player/ControlsHideDelay";
     private const string ShowChaptersKey = "Player/ShowChapters";
@@ -34,6 +35,17 @@ public sealed partial class PlayerSettingsContext : SettingsContextBase<PlayerSe
     private const string GlobalArgumentsKey = "Values/GlobalArguments";
 
     private static bool IsXbox => SystemInformation.IsXbox;
+
+    /// <summary>Persisted lyric text alignment, defaulting to center for new or invalid settings.</summary>
+    public LyricsAlignmentOption LyricsAlignment
+    {
+        get
+        {
+            var value = Get(LyricsAlignmentKey, LyricsAlignmentOption.Center);
+            return Enum.IsDefined(value) ? value : LyricsAlignmentOption.Center;
+        }
+        set => Set(LyricsAlignmentKey, Enum.IsDefined(value) ? value : LyricsAlignmentOption.Center);
+    }
 
     public PlayerAutoResizeOption AutoResize
     {

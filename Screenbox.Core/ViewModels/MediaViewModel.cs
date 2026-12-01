@@ -79,6 +79,32 @@ public sealed partial class MediaViewModel : ObservableRecipient, IMediaPlayback
     public partial bool IsPlaying { get; set; }
 
     private WeakReference<BitmapImage>? _thumbnailRef;
+    private int _sourceRevision;
+    private int _thumbnailRevision;
+    private IMediaThumbnailService? _lastThumbnailService;
+    private bool _reloadThumbnail;
+
+    /// <summary>Invalidates derived data without replacing canonical media identity or playback state.</summary>
+    public void InvalidateFileDetails()
+    {
+        _sourceRevision++;
+        _thumbnailRevision++;
+        DetailsLoaded = false;
+        _reloadThumbnail = _lastThumbnailService is not null;
+        Thumbnail = null;
+        Name = Source.Name;
+        Caption = string.Empty;
+        AltCaption = Source.Name;
+        MediaInfo = new MediaInfo(Source.MediaType);
+    }
+
+    /// <summary>Reloads artwork without clearing metadata, identity, or playback state.</summary>
+    public Task RefreshThumbnailAsync(IMediaThumbnailService service)
+    {
+        _thumbnailRevision++;
+        Thumbnail = null;
+        return LoadThumbnailAsync(service);
+    }
 
     public MediaViewModel(IMediaSource source, MediaInfo? mediaInfo = null)
     {
@@ -134,11 +160,18 @@ public sealed partial class MediaViewModel : ObservableRecipient, IMediaPlayback
     public async Task LoadDetailsAsync(ISourceMetadataService metadataService, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(metadataService);
+        int revision = _sourceRevision;
         DetailsLoaded = true;
 
         if (await metadataService.GetMediaInfoAsync(Source, cancellationToken) is { } parsedInfo)
         {
+            if (revision != _sourceRevision || cancellationToken.IsCancellationRequested) return;
             ApplyMediaInfo(parsedInfo);
+            if (_reloadThumbnail && _lastThumbnailService is { } thumbnailService)
+            {
+                _reloadThumbnail = false;
+                await LoadThumbnailAsync(thumbnailService, cancellationToken);
+            }
         }
     }
 
@@ -152,9 +185,11 @@ public sealed partial class MediaViewModel : ObservableRecipient, IMediaPlayback
     {
         ArgumentNullException.ThrowIfNull(metadataService);
         ArgumentNullException.ThrowIfNull(item);
+        int revision = _sourceRevision;
 
         if (await metadataService.GetMediaInfoAsync(item, cancellationToken) is { } parsedInfo)
         {
+            if (revision != _sourceRevision || cancellationToken.IsCancellationRequested) return;
             if (Source is not IFileMediaSource)
             {
                 DetailsLoaded = true;
@@ -185,12 +220,17 @@ public sealed partial class MediaViewModel : ObservableRecipient, IMediaPlayback
     /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
     public async Task LoadThumbnailAsync(IMediaThumbnailService thumbnailService, CancellationToken cancellationToken = default)
     {
+        _lastThumbnailService = thumbnailService;
         if (Thumbnail is not null) return;
+        int revision = _sourceRevision;
+        int thumbnailRevision = _thumbnailRevision;
 
         if (await thumbnailService.GetThumbnailStreamAsync(Source, cancellationToken: cancellationToken) is { } source)
         {
             using (source)
             {
+                if (revision != _sourceRevision || thumbnailRevision != _thumbnailRevision || cancellationToken.IsCancellationRequested)
+                    return;
                 BitmapImage image = new()
                 {
                     DecodePixelType = DecodePixelType.Logical,
@@ -207,10 +247,11 @@ public sealed partial class MediaViewModel : ObservableRecipient, IMediaPlayback
                     return;
                 }
 
-                Thumbnail = image;
+                if (revision == _sourceRevision && thumbnailRevision == _thumbnailRevision && !cancellationToken.IsCancellationRequested) Thumbnail = image;
             }
         }
-        else if (MediaInfo.ArtworkUri is { } artworkUri)
+        else if (MediaType != MediaPlaybackType.Video && revision == _sourceRevision && thumbnailRevision == _thumbnailRevision &&
+            !cancellationToken.IsCancellationRequested && MediaInfo.ArtworkUri is { } artworkUri)
         {
             Thumbnail = new BitmapImage(artworkUri)
             {

@@ -14,12 +14,19 @@ namespace Screenbox.Core.Tests.ViewModels;
 
 public class AlbumsPageViewModelTests
 {
+    private static MediaThumbnailService CreateThumbnailService()
+    {
+        var files = new FilesService(NullLogger<FilesService>.Instance);
+        return new(files, NullLogger<MediaThumbnailService>.Instance,
+            new VideoCoverService(new VideoCoverProvider(files, new VideoCoverStore(), NullLogger<VideoCoverProvider>.Instance)));
+    }
+
     [Test]
     public async Task Constructor_ShouldInitializeSortByFromSettings()
     {
         var settings = new LibrarySettingsContext(new MemorySettingsStorage()) { AlbumsSortOrder = AlbumSortOrder.Year };
         var libraryContext = new LibraryContext();
-        var vm = new AlbumsPageViewModel(libraryContext, settings, new MediaThumbnailService(new FilesService(NullLogger<FilesService>.Instance), NullLogger<MediaThumbnailService>.Instance));
+        var vm = new AlbumsPageViewModel(libraryContext, settings, CreateThumbnailService());
 
         await Assert.That(vm.SortBy).IsEqualTo(AlbumSortOrder.Year);
         await Assert.That(vm.SelectedGenre).IsNull();
@@ -30,7 +37,7 @@ public class AlbumsPageViewModelTests
     {
         var settings = new LibrarySettingsContext(new MemorySettingsStorage()) { AlbumsSortOrder = AlbumSortOrder.Title };
         var libraryContext = new LibraryContext();
-        var vm = new AlbumsPageViewModel(libraryContext, settings, new MediaThumbnailService(new FilesService(NullLogger<FilesService>.Instance), NullLogger<MediaThumbnailService>.Instance));
+        var vm = new AlbumsPageViewModel(libraryContext, settings, CreateThumbnailService());
 
         vm.SortBy = AlbumSortOrder.Artist;
 
@@ -42,7 +49,7 @@ public class AlbumsPageViewModelTests
     {
         var settings = new LibrarySettingsContext(new MemorySettingsStorage()) { AlbumsSortOrder = AlbumSortOrder.Title };
         var libraryContext = new LibraryContext();
-        var vm = new AlbumsPageViewModel(libraryContext, settings, new MediaThumbnailService(new FilesService(NullLogger<FilesService>.Instance), NullLogger<MediaThumbnailService>.Instance));
+        var vm = new AlbumsPageViewModel(libraryContext, settings, CreateThumbnailService());
 
         vm.SetSortByCommand.Execute(AlbumSortOrder.DateAdded);
 
@@ -55,7 +62,7 @@ public class AlbumsPageViewModelTests
     {
         var settings = new LibrarySettingsContext(new MemorySettingsStorage());
         var libraryContext = new LibraryContext();
-        var vm = new AlbumsPageViewModel(libraryContext, settings, new MediaThumbnailService(new FilesService(NullLogger<FilesService>.Instance), NullLogger<MediaThumbnailService>.Instance));
+        var vm = new AlbumsPageViewModel(libraryContext, settings, CreateThumbnailService());
 
         vm.SetGenreCommand.Execute("Jazz");
         await Assert.That(vm.SelectedGenre).IsEqualTo("Jazz");
@@ -100,7 +107,7 @@ public class AlbumsPageViewModelTests
 
         var libraryContext = new LibraryContext { Music = musicLibrary };
         var settings = new LibrarySettingsContext(new MemorySettingsStorage());
-        var vm = new AlbumsPageViewModel(libraryContext, settings, new MediaThumbnailService(new FilesService(NullLogger<FilesService>.Instance), NullLogger<MediaThumbnailService>.Instance));
+        var vm = new AlbumsPageViewModel(libraryContext, settings, CreateThumbnailService());
 
         vm.FetchAlbums();
         await Assert.That(vm.Songs.Count).IsEqualTo(3);
@@ -133,7 +140,7 @@ public class AlbumsPageViewModelTests
     {
         var settings = new LibrarySettingsContext(new MemorySettingsStorage());
         var libraryContext = new LibraryContext();
-        var vm = new AlbumsPageViewModel(libraryContext, settings, new MediaThumbnailService(new FilesService(NullLogger<FilesService>.Instance), NullLogger<MediaThumbnailService>.Instance));
+        var vm = new AlbumsPageViewModel(libraryContext, settings, CreateThumbnailService());
 
         await Assert.That(vm.GroupedAlbums).IsEmpty();
 
@@ -170,7 +177,7 @@ public class AlbumsPageViewModelTests
                 new ArtistViewModel())
         };
 
-        var vm = new AlbumsPageViewModel(libraryContext, settings, new MediaThumbnailService(new FilesService(NullLogger<FilesService>.Instance), NullLogger<MediaThumbnailService>.Instance))
+        var vm = new AlbumsPageViewModel(libraryContext, settings, CreateThumbnailService())
         {
             SelectedGenre = "Jazz"
         };
@@ -197,7 +204,7 @@ public class AlbumsPageViewModelTests
                 new ArtistViewModel())
         };
 
-        var vm = new AlbumsPageViewModel(libraryContext, settings, new MediaThumbnailService(new FilesService(NullLogger<FilesService>.Instance), NullLogger<MediaThumbnailService>.Instance))
+        var vm = new AlbumsPageViewModel(libraryContext, settings, CreateThumbnailService())
         {
             SelectedGenre = "Jazz"
         };

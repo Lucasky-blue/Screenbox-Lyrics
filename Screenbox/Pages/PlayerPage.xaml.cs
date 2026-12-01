@@ -2,8 +2,10 @@ using System;
 using System.ComponentModel;
 using System.Globalization;
 using System.Threading;
+using System.Threading.Tasks;
 using CommunityToolkit.Diagnostics;
 using CommunityToolkit.Mvvm.DependencyInjection;
+using CommunityToolkit.Mvvm.Input;
 using CommunityToolkit.WinUI;
 using Screenbox.Controls;
 using Screenbox.Converters;
@@ -38,11 +40,13 @@ public sealed partial class PlayerPage : Page
     private readonly DispatcherQueueTimer _delayFlyoutOpenTimer;
     private CancellationTokenSource? _animationCancellationTokenSource;
     private bool _startup;
+    private readonly AsyncRelayCommand _openLyricsCommand;
 
     public PlayerPage()
     {
         this.InitializeComponent();
         DataContext = Ioc.Default.GetRequiredService<PlayerPageViewModel>();
+        _openLyricsCommand = new AsyncRelayCommand(OpenLyricsAsync);
         _delayFlyoutOpenTimer = DispatcherQueue.GetForCurrentThread().CreateTimer();
 
         RegisterSeekBarPointerHandlers();
@@ -251,7 +255,8 @@ public sealed partial class PlayerPage : Page
                         PlayerControls.FocusFirstButton();
                     }
 
-                    BackgroundArtAnimation.Resume();
+                    if (LyricsPanel is null) BackgroundArtAnimation.Resume();
+                    else BackgroundArtAnimation.Pause();
                 }
                 else
                 {
@@ -260,12 +265,7 @@ public sealed partial class PlayerPage : Page
 
                 break;
             case nameof(PlayerPageViewModel.ShowVisualizer):
-                if (ViewModel.ShowVisualizer)
-                {
-                    // Load the visualizer if not already
-                    FindName(nameof(LivelyWallpaperPlayer));
-                }
-
+                // The artwork/lyrics presentation replaces the web visualizer in this edition.
                 UpdateContentState();
                 break;
             case nameof(PlayerPageViewModel.ShouldClosePlayQueueFlyout) when ViewModel.ShouldClosePlayQueueFlyout:
@@ -283,7 +283,7 @@ public sealed partial class PlayerPage : Page
     {
         // AnimationSet does not throw exception on cancellation
         _animationCancellationTokenSource?.Cancel();
-        if (BackgroundElement.Visibility == Visibility.Collapsed ||
+        if (LyricsPanel is not null || BackgroundElement.Visibility == Visibility.Collapsed ||
         BackgroundArt.Visibility == Visibility.Collapsed)
         {
             BackgroundImage.Source = AlbumArtImage.ImageSource;
@@ -318,20 +318,44 @@ public sealed partial class PlayerPage : Page
 
     private void UpdateContentState()
     {
-        var contentVisualStateName = ViewModel.AudioOnly
-            ? (ViewModel is { ShowVisualizer: true, PlayerVisibility: PlayerVisibilityState.Visible, ViewMode: not WindowViewMode.Compact }
-                ? "AudioWithVisualizer"
-                : "AudioOnly")
-            : "Video";
+        var contentVisualStateName = ViewModel.AudioOnly ? "AudioOnly" : "Video";
+        PlayerControls.SetLyricsImportCommand(ViewModel.AudioOnly ? _openLyricsCommand : null);
         VisualStateManager.GoToState(this, contentVisualStateName, true);
+
+        bool showLyrics = ViewModel.AudioOnly && ViewModel.PlayerVisibility == PlayerVisibilityState.Visible &&
+                          ViewModel.ViewMode != WindowViewMode.Compact;
+        // Collapsing alone keeps Loaded controls and their playback subscriptions alive.
+        // Defer construction for video/mini-player use and release the added UI when hidden.
+        if (showLyrics)
+        {
+            FindName(nameof(LyricsPanel));
+            LyricsPanel.SetPlayer(ViewModel);
+            LyricsPanel.Visibility = Visibility.Visible;
+        }
+        else if (LyricsPanel is not null)
+        {
+            UnloadObject(LyricsPanel);
+        }
+        AlbumArtPanel.Opacity = showLyrics ? 0 : 1;
+        if (showLyrics) BackgroundArtAnimation.Pause();
 
         // Update lively options button visibility
         // TODO: Use XAML visual state to encode this logic
-        LivelyOptionsButton.Visibility = ViewModel.PlayerVisibility == PlayerVisibilityState.Visible &&
-                                         ViewModel.ViewMode != WindowViewMode.Compact &&
-                                         ViewModel.AudioOnly
-            ? Visibility.Visible
-            : Visibility.Collapsed;
+        LivelyOptionsButton.Visibility = Visibility.Collapsed;
+    }
+
+    /// <summary>Restores the audio presentation before importing through the shared subtitle entry.</summary>
+    private async Task OpenLyricsAsync()
+    {
+        if (!ViewModel.AudioOnly || ViewModel.Media is null) return;
+        var media = ViewModel.Media;
+        PlayerControls.HideTrackPicker();
+        ViewModel.RestorePlayerCommand.Execute(null);
+        UpdateContentState();
+        // Deferred XAML must reach Loaded before its lyric command can accept a file.
+        await Dispatcher.RunAsync(CoreDispatcherPriority.Low, () => { });
+        if (ViewModel.AudioOnly && ViewModel.Media == media && LyricsPanel is not null)
+            await LyricsPanel.OpenLyricsAsync();
     }
 
     private void UpdatePreviewType()

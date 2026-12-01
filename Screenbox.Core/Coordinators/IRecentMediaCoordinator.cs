@@ -20,6 +20,15 @@ public interface IRecentMediaCoordinator
     /// </summary>
     Task LoadDetailsAsync();
 
+    /// <summary>Reconciles local entries with disk, retaining unavailable storage for recovery.</summary>
+    Task SynchronizeAsync();
+
+    /// <summary>Observes imported locations only while their view is loaded.</summary>
+    void StartWatching();
+
+    /// <summary>Releases OS subscriptions and pending refresh callbacks.</summary>
+    void StopWatching();
+
     /// <summary>
     /// Removes a single recent entry from the list and persistent storage.
     /// </summary>

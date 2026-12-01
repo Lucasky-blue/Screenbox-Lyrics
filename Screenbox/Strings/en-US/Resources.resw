@@ -1200,5 +1200,47 @@
   <data name="Dark" xml:space="preserve">
     <value>Dark</value>
   </data>
+  <data name="ChooseVideoCover" xml:space="preserve">
+    <value>Choose cover image…</value>
+  </data>
+  <data name="RemoveVideoCover" xml:space="preserve">
+    <value>Remove custom cover</value>
+  </data>
+  <data name="VideoEmbeddedCoverPreferred" xml:space="preserve">
+    <value>This video has embedded artwork. Its embedded cover takes priority over custom images.</value>
+  </data>
+  <data name="VideoCoverFailed" xml:space="preserve">
+    <value>Could not update the video cover. Choose a valid PNG, JPEG or BMP image and try again.</value>
+  </data>
+  <data name="LyricsTitle" xml:space="preserve">
+    <value>Lyrics</value>
+  </data>
+  <data name="OpenLyrics" xml:space="preserve">
+    <value>Open lyrics…</value>
+  </data>
+  <data name="LyricsLoading" xml:space="preserve">
+    <value>Loading lyrics…</value>
+  </data>
+  <data name="LyricsNotFound" xml:space="preserve">
+    <value>No local lyrics found. Place a same-name .lrc beside the song, or choose Open lyrics.</value>
+  </data>
+  <data name="LyricsError" xml:space="preserve">
+    <value>Could not read synchronized lyrics. Choose an LRC file with timestamps such as [00:12.50].</value>
+  </data>
+  <data name="SettingsLyricsAlignmentHeader" xml:space="preserve">
+    <value>Lyrics alignment</value>
+  </data>
+  <data name="SettingsLyricsAlignmentDescription" xml:space="preserve">
+    <value>Align text within the lyrics pane. Changes apply immediately. Centered by default.</value>
+  </data>
+  <data name="LyricsAlignmentOptionCenter" xml:space="preserve">
+    <value>Center</value>
+  </data>
+  <data name="LyricsAlignmentOptionLeft" xml:space="preserve">
+    <value>Left</value>
+  </data>
+  <data name="LyricsAlignmentOptionRight" xml:space="preserve">
+    <value>Right</value>
+  </data>
 </root>
 

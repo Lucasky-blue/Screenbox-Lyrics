@@ -1,3 +1,33 @@
+# Screenbox Lyrics — source preview
+
+**非官方歌词增强版 · 源码预览**，基于
+[huynhsontung/Screenbox](https://github.com/huynhsontung/Screenbox)。
+本分支由社区修改，不是原作者或 Apple 发布的产品。
+
+- 本地 LRC 与 FLAC 内嵌时间轴歌词；同名、可访问的外置 LRC 优先。
+- 静态封面与模糊背景、封面取色、双语歌词。
+- 当前句平滑居中、明暗过渡、手动浏览后恢复跟随。
+- 可保存的居左／居中／居右设置。
+- 独立应用标识 `Screenbox.LocalLyrics`，不替换微软商店版。
+
+**当前选择不签名，以可修改、可自行构建的源码预览形式分享。**
+Release/x64 构建和包内资源检查已通过；未签名 MSIX 不是面向普通用户的双击安装包。
+不要求申请证书或导入根证书。歌曲、歌词和个人专辑封面不随源码提供；
+测试目录仅包含自制的色块视频与封面样例。
+
+阅读：[歌词用法](docs/LOCAL_LYRICS.md) ·
+[构建与发布状态](docs/LYRICS_PREVIEW.md) · [源码分享指南](docs/SOURCE_SHARING.md) ·
+[修改记录](docs/LYRICS_CHANGES.md)。
+源码沿用 [GPL v3](LICENSE)，保留[第三方声明](NOTICE.md)。
+
+---
+
+## Upstream Screenbox
+
+The following overview, screenshots, Store links and sponsorship information describe
+the **original upstream application**, not this Lyrics preview. Installing from the
+Store or winget does not install these lyric enhancements.
+
 <p align="center">
   <img width="128" align="center" src="Screenbox/Assets/StoreLogo.scale-400.png">
 </p>

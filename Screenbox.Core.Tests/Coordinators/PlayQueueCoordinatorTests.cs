@@ -66,6 +66,8 @@ public sealed partial class PlayQueueCoordinatorTests
 
     private sealed partial class StubBufferManager : IPlayQueueBufferManager
     {
+        public bool FailCreation { get; set; }
+        public Action? OnClear { get; set; }
         public IReadOnlyList<QueueItemViewModel> BufferedItems => Array.Empty<QueueItemViewModel>();
         public bool TryGetPlaybackItem(QueueItemViewModel item, [NotNullWhen(true)] out IPlaybackItem? playbackItem)
         {
@@ -77,11 +79,26 @@ public sealed partial class PlayQueueCoordinatorTests
             item = null;
             return false;
         }
-        public IPlaybackItem? GetOrCreatePlaybackItem(IMediaPlayer? player, QueueItemViewModel item) => null;
+        public IPlaybackItem? GetOrCreatePlaybackItem(IMediaPlayer? player, QueueItemViewModel item) =>
+            FailCreation ? null : new StubPlaybackItem(item.Media.Source);
         public void CleanPlaybackItem(QueueItemViewModel item) { }
         public void CleanPlaybackItems(MediaViewModel media, QueueItemViewModel? exclude = null) { }
-        public void Clear() { }
+        public void Clear() => OnClear?.Invoke();
         public void UpdateBuffer(IMediaPlayer? player, QueueSession session, MediaPlaybackAutoRepeatMode repeatMode) { }
+        public void Dispose() { }
+    }
+
+    private sealed partial class StubPlaybackItem(IMediaSource source) : IPlaybackItem
+    {
+        public IMediaSource Source => source;
+        public TimeSpan? Duration => null;
+        public ISingleSelectMediaTrackList<AudioTrack> AudioTracks => throw new NotSupportedException();
+        public ISingleSelectMediaTrackList<VideoTrack> VideoTracks => throw new NotSupportedException();
+        public ISubtitleTrackList SubtitleTracks => throw new NotSupportedException();
+        public IReadOnlyList<Windows.Media.Core.ChapterCue> Chapters => Array.Empty<Windows.Media.Core.ChapterCue>();
+        public Task WaitForParsedAsync(TimeSpan timeout, CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task<IReadOnlyList<ExpandedMediaItem>> ExpandSubItemsAsync(TimeSpan timeout, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<ExpandedMediaItem>>(Array.Empty<ExpandedMediaItem>());
         public void Dispose() { }
     }
 
@@ -93,7 +110,8 @@ public sealed partial class PlayQueueCoordinatorTests
         PlayQueueContext Context,
         TestMediaPlayer Player,
         StubSmtcService Smtc,
-        StrongReferenceMessenger Messenger) CreatePlayQueueCoordinator()
+        StrongReferenceMessenger Messenger) CreatePlayQueueCoordinator(ILocalMediaSyncService? localSync = null,
+            StubBufferManager? buffer = null)
     {
         var messenger = new StrongReferenceMessenger();
         var context = new PlayQueueContext();
@@ -108,7 +126,7 @@ public sealed partial class PlayQueueCoordinatorTests
         var smtc = new StubSmtcService();
         var testPlayer = new TestMediaPlayer();
         var playerContext = new PlayerContext { MediaPlayer = testPlayer };
-        var bufferManager = new StubBufferManager();
+        var bufferManager = buffer ?? new StubBufferManager();
 
         var coordinator = new PlayQueueCoordinator(
             context,
@@ -119,10 +137,187 @@ public sealed partial class PlayQueueCoordinatorTests
             mediaFactory,
             playerContext,
             bufferManager,
+            localSync ?? new LocalMediaSyncService(),
             NullLogger<PlayQueueCoordinator>.Instance,
             messenger);
 
         return (coordinator, context, testPlayer, smtc, messenger);
+    }
+
+    [Test]
+    public async Task Clear_DetachesPlayerBeforeDisposingBuffer()
+    {
+        var buffer = new StubBufferManager();
+        var (coordinator, _, player, smtc, _) = CreatePlayQueueCoordinator(buffer: buffer);
+        using var controls = smtc;
+        var item = new QueueItemViewModel(CreateDummyMedia("playing"));
+        coordinator.Enqueue(new[] { item });
+        await coordinator.PlayAsync(item);
+        await Assert.That(player.PlaybackItem).IsNotNull();
+        bool detached = false;
+        buffer.OnClear = () => detached = player.PlaybackItem is null;
+
+        coordinator.Clear();
+
+        await Assert.That(detached).IsTrue();
+    }
+
+    [Test]
+    public async Task PlayAsync_FailedNativeItemCreation_DoesNotCallPlay()
+    {
+        var buffer = new StubBufferManager { FailCreation = true };
+        var (coordinator, context, player, smtc, _) = CreatePlayQueueCoordinator(buffer: buffer);
+        using var controls = smtc;
+        var item = new QueueItemViewModel(CreateDummyMedia("failed"));
+        coordinator.Enqueue(new[] { item });
+
+        await coordinator.PlayAsync(item);
+
+        await Assert.That(player.PlayCallCount).IsEqualTo(0);
+        await Assert.That(context.CurrentItem).IsNull();
+        await Assert.That(context.Items.Count).IsEqualTo(1);
+        await Assert.That(item.Media.IsAvailable).IsFalse();
+    }
+
+    [Test]
+    public async Task SetQueue_MissingFile_ReportsFailureWithoutPlaying()
+    {
+        var sync = new PendingLocalSync();
+        sync.Result.SetResult(new LocalMediaSnapshot(LocalMediaAvailability.Missing));
+        var (_, context, player, smtc, messenger) = CreatePlayQueueCoordinator(sync);
+        using var controls = smtc;
+        var media = new MediaViewModel(new FileMediaSource(@"C:\deleted.mp3"));
+        var reported = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        messenger.Register<NotificationMessage>(this, (_, _) => reported.TrySetResult());
+
+        messenger.Send(new SetQueueMessage(new QueueSession(0, new[] { media }), shouldPlay: true));
+        await reported.Task.WaitAsync(TimeSpan.FromSeconds(3));
+
+        await Assert.That(player.PlayCallCount).IsEqualTo(0);
+        await Assert.That(context.CurrentItem).IsNull();
+        await Assert.That(context.Items.Count).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task PlayAsync_DeletedFolder_DoesNotPlayOrRemoveQueueEntries()
+    {
+        using var fixture = new TestDirectoryFixture();
+        string folder = System.IO.Path.Combine(fixture.DirectoryPath, "backup");
+        System.IO.Directory.CreateDirectory(folder);
+        string path = System.IO.Path.Combine(folder, "track.mp3");
+        await System.IO.File.WriteAllTextAsync(path, "test");
+        var item = new QueueItemViewModel(new MediaViewModel(new FileMediaSource(path)));
+        System.IO.File.Delete(path);
+        System.IO.Directory.Delete(folder);
+        var (coordinator, context, player, smtc, messenger) = CreatePlayQueueCoordinator();
+        using var controls = smtc;
+        var notifications = new List<NotificationMessage>();
+        messenger.Register<NotificationMessage>(this, (_, message) => notifications.Add(message));
+        coordinator.Enqueue(new[] { item });
+
+        await coordinator.PlayAsync(item);
+
+        await Assert.That(player.PlayCallCount).IsEqualTo(0);
+        await Assert.That(player.PlaybackItem).IsNull();
+        await Assert.That(context.CurrentItem).IsNull();
+        await Assert.That(context.Items.Count).IsEqualTo(1);
+        await Assert.That(item.Media.IsAvailable).IsFalse();
+        await Assert.That(notifications.Count).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task PlayAsync_MissingSelection_PreservesCurrentlyPlayingItem()
+    {
+        using var fixture = new TestDirectoryFixture();
+        var (coordinator, context, player, smtc, _) = CreatePlayQueueCoordinator();
+        using var controls = smtc;
+        var valid = new QueueItemViewModel(CreateDummyMedia("valid"));
+        var missing = new QueueItemViewModel(new MediaViewModel(new FileMediaSource(
+            System.IO.Path.Combine(fixture.DirectoryPath, "deleted.mp3"))));
+        coordinator.Enqueue(new[] { valid, missing });
+        await coordinator.PlayAsync(valid);
+        await coordinator.PlayAsync(missing);
+
+        await Assert.That(player.PlayCallCount).IsEqualTo(1);
+        await Assert.That(context.CurrentItem).IsSameReferenceAs(valid);
+        await Assert.That(player.PlaybackState).IsEqualTo(MediaPlaybackState.Playing);
+        await Assert.That(context.Items.Count).IsEqualTo(2);
+        await Assert.That(missing.Media.IsAvailable).IsFalse();
+    }
+
+    private sealed partial class PendingLocalSync : ILocalMediaSyncService
+    {
+        public TaskCompletionSource<LocalMediaSnapshot> Result { get; } = new();
+        public Task<LocalMediaSnapshot> InspectAsync(string location, string? token = null) => Result.Task;
+        public IDisposable Watch(IEnumerable<string> locations, Action changed) => throw new NotSupportedException();
+    }
+
+    [Test]
+    public async Task PlayAsync_LateProbe_DoesNotReplaceNewerSelection()
+    {
+        var sync = new PendingLocalSync();
+        var (coordinator, context, player, smtc, _) = CreatePlayQueueCoordinator(sync);
+        using var controls = smtc;
+        var slow = new QueueItemViewModel(new MediaViewModel(new FileMediaSource(@"C:\slow.mp3")));
+        var newer = new QueueItemViewModel(CreateDummyMedia("newer"));
+        coordinator.Enqueue(new[] { slow, newer });
+        Task pending = coordinator.PlayAsync(slow);
+        await coordinator.PlayAsync(newer);
+        sync.Result.SetResult(new LocalMediaSnapshot(LocalMediaAvailability.Available));
+        await pending;
+
+        await Assert.That(context.CurrentItem).IsSameReferenceAs(newer);
+        await Assert.That(player.PlayCallCount).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task PlayAsync_UnresponsiveProbe_TimesOutWithoutStartingPlayer()
+    {
+        // A real dispatcher pump is required when a timeout resumes on a worker thread.
+        var controller = Windows.System.DispatcherQueueController.CreateOnDedicatedThread();
+        var completed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        async Task RunAsync()
+        {
+            try
+            {
+                SynchronizationContext.SetSynchronizationContext(
+                    new Windows.System.DispatcherQueueSynchronizationContext(controller.DispatcherQueue));
+                await VerifyUnresponsiveProbeAsync();
+                completed.SetResult();
+            }
+            catch (Exception ex)
+            {
+                completed.SetException(ex);
+            }
+        }
+        controller.DispatcherQueue.TryEnqueue(() => { _ = RunAsync(); });
+        try
+        {
+            await completed.Task.WaitAsync(TimeSpan.FromSeconds(15));
+        }
+        finally
+        {
+            await controller.ShutdownQueueAsync();
+        }
+    }
+
+    private async Task VerifyUnresponsiveProbeAsync()
+    {
+        var sync = new PendingLocalSync();
+        var (coordinator, context, player, smtc, messenger) = CreatePlayQueueCoordinator(sync);
+        using var controls = smtc;
+        var item = new QueueItemViewModel(new MediaViewModel(new FileMediaSource(@"C:\offline.mp3")));
+        var notifications = new List<NotificationMessage>();
+        messenger.Register<NotificationMessage>(this, (_, message) => notifications.Add(message));
+        coordinator.Enqueue(new[] { item });
+
+        await coordinator.PlayAsync(item).WaitAsync(TimeSpan.FromSeconds(10));
+        sync.Result.SetResult(new LocalMediaSnapshot(LocalMediaAvailability.Available));
+
+        await Assert.That(player.PlayCallCount).IsEqualTo(0);
+        await Assert.That(context.Items.Count).IsEqualTo(1);
+        await Assert.That(item.Media.IsAvailable).IsFalse();
+        await Assert.That(notifications.Count).IsEqualTo(1);
     }
 
     [Test]

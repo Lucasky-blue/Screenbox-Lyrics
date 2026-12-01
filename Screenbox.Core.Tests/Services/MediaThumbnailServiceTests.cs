@@ -10,8 +10,12 @@ namespace Screenbox.Core.Tests.Services;
 
 public class MediaThumbnailServiceTests
 {
-    private static MediaThumbnailService CreateService() =>
-        new(new FilesService(NullLogger<FilesService>.Instance), NullLogger<MediaThumbnailService>.Instance);
+    private static MediaThumbnailService CreateService()
+    {
+        var files = new FilesService(NullLogger<FilesService>.Instance);
+        return new(files, NullLogger<MediaThumbnailService>.Instance,
+            new VideoCoverService(new VideoCoverProvider(files, new VideoCoverStore(), NullLogger<VideoCoverProvider>.Instance)));
+    }
 
     [Test]
     public async Task GetThumbnailStreamAsync_UriMediaSource_ReturnsNull()

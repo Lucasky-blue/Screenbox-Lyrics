@@ -61,6 +61,8 @@ public sealed partial class PlayQueueCoordinator : ObservableRecipient, IPlayQue
     private readonly IPlayQueueBufferManager _bufferManager;
     private readonly DispatcherQueue _dispatcherQueue;
     private readonly ILogger<PlayQueueCoordinator> _logger;
+    private readonly ILocalMediaSyncService _localSync;
+    private int _selectionVersion;
 
     // Internal playlist model — separate from the observable context.Items collection.
     // Tracks shuffle backup, current index, and provides a snapshot for service calls.
@@ -87,6 +89,7 @@ public sealed partial class PlayQueueCoordinator : ObservableRecipient, IPlayQue
         MediaViewModelFactory mediaFactory,
         PlayerContext playerContext,
         IPlayQueueBufferManager bufferManager,
+        ILocalMediaSyncService localSync,
         ILogger<PlayQueueCoordinator> logger,
         IMessenger? messenger = null)
         : base(messenger ?? WeakReferenceMessenger.Default)
@@ -99,6 +102,7 @@ public sealed partial class PlayQueueCoordinator : ObservableRecipient, IPlayQue
         _mediaFactory = mediaFactory;
         _playerContext = playerContext;
         _bufferManager = bufferManager;
+        _localSync = localSync;
         _logger = logger;
         _dispatcherQueue = DispatcherQueue.GetForCurrentThread();
 
@@ -186,8 +190,9 @@ public sealed partial class PlayQueueCoordinator : ObservableRecipient, IPlayQue
         {
             _delayPlay = () =>
             {
-                MediaPlayer?.Play();
-                return Task.CompletedTask;
+                return _context.CurrentItem is { } item
+                    ? PlayAsync(item)
+                    : Task.CompletedTask;
             };
         }
     }
@@ -460,7 +465,7 @@ public sealed partial class PlayQueueCoordinator : ObservableRecipient, IPlayQue
             return;
         }
 
-        SetCurrentItem(item, shouldPlay: true);
+        await SetCurrentItemAsync(item, shouldPlay: true);
     }
 
     private bool ReplaceItemInQueue(QueueItemViewModel target, IReadOnlyList<QueueItemViewModel> replacements)
@@ -623,13 +628,97 @@ public sealed partial class PlayQueueCoordinator : ObservableRecipient, IPlayQue
     /// </summary>
     private void SetCurrentItem(QueueItemViewModel? value, bool shouldPlay = false)
     {
+        // Event/message entry points use the same guarded pipeline as awaited navigation.
+        // The pipeline contains its own exception boundary.
+        _ = SetCurrentItemAsync(value, shouldPlay);
+    }
+
+    private async Task SetCurrentItemAsync(QueueItemViewModel? value, bool shouldPlay = false)
+    {
+        int version = Interlocked.Increment(ref _selectionVersion);
+        try
+        {
+            if (value?.Media.Source is IFileMediaSource source)
+            {
+                LocalMediaSnapshot snapshot = await _localSync.InspectAsync(source.Location, source.Token)
+                    .WaitAsync(TimeSpan.FromSeconds(5));
+                if (version != Volatile.Read(ref _selectionVersion)) return;
+                if (snapshot.Availability is LocalMediaAvailability.Missing or LocalMediaAvailability.Unavailable)
+                {
+                    await ReportUnavailableAsync(value, version);
+                    return;
+                }
+            }
+
+            await DispatchPlaybackAsync(() =>
+            {
+                if (version != Volatile.Read(ref _selectionVersion)) return;
+                ApplyCurrentItem(value, shouldPlay);
+            });
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Could not validate playback source.");
+            if (value is not null)
+            {
+                try
+                {
+                    await ReportUnavailableAsync(value, version);
+                }
+                catch (Exception reportError)
+                {
+                    _logger.LogError(reportError, "Could not report unavailable playback source.");
+                }
+            }
+        }
+    }
+
+    private Task DispatchPlaybackAsync(Action action)
+    {
+        var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        if (!_dispatcherQueue.TryExecuteOrEnqueue(() =>
+        {
+            try
+            {
+                action();
+                completion.SetResult();
+            }
+            catch (Exception ex)
+            {
+                completion.SetException(ex);
+            }
+        })) completion.TrySetCanceled();
+        return completion.Task;
+    }
+
+    private Task ReportUnavailableAsync(QueueItemViewModel item, int version)
+    {
+        return DispatchPlaybackAsync(() =>
+        {
+            if (version != Volatile.Read(ref _selectionVersion)) return;
+            item.Media.IsAvailable = false;
+            if (item.Media.Source is IFileMediaSource)
+                Messenger.Send(new LocalMediaUnavailableMessage(item.Media.Location));
+            // Do not destroy the queue or durable playlist. A different, already playing
+            // item can continue; the failed selection must never reach the native engine.
+            if (ReferenceEquals(_context.CurrentItem, item)) ApplyCurrentItem(null);
+            Messenger.Send(new NotificationMessage(NotificationLevel.Error, NotificationKind.MediaLoadFailed,
+                message: item.Media.Location));
+        });
+    }
+
+    private void ApplyCurrentItem(QueueItemViewModel? value, bool shouldPlay = false)
+    {
         void UpdateState()
         {
             if (MediaPlayer is not null)
             {
-                MediaPlayer.PlaybackItem = value is not null
+                IPlaybackItem? playbackItem = value is not null
                     ? _bufferManager.GetOrCreatePlaybackItem(MediaPlayer, value)
                     : null;
+                if (value is not null && playbackItem is null)
+                    throw new InvalidOperationException("The playback source could not be opened.");
+                MediaPlayer.PlaybackItem = playbackItem;
             }
 
             if (_context.CurrentItem is { } previousItem && !ReferenceEquals(previousItem, value))
@@ -805,6 +894,9 @@ public sealed partial class PlayQueueCoordinator : ObservableRecipient, IPlayQue
     {
         void Clear()
         {
+            // Detach/stop before disposing native media and its brokered access token.
+            Interlocked.Increment(ref _selectionVersion);
+            ApplyCurrentItem(null);
             _bufferManager.Clear();
 
             try

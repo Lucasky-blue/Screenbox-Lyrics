@@ -19,9 +19,13 @@
     <PackageReference Include="Microsoft.Extensions.Logging" />
     <PackageReference Include="Microsoft.Windows.CsWinRT" />
     <PackageReference Include="TUnit" />
+    <PackageReference Include="LibVLC.UWP" />
   </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\Screenbox.Core\Screenbox.Core.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Update="Assets\VideoCovers\*" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

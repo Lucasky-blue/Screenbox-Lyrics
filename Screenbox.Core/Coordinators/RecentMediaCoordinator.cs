@@ -21,6 +21,7 @@ using Screenbox.Core.Services;
 using Screenbox.Core.ViewModels;
 using Windows.Storage;
 using Windows.Storage.AccessCache;
+using Windows.System;
 
 namespace Screenbox.Core.Coordinators;
 
@@ -51,6 +52,14 @@ public sealed partial class RecentMediaCoordinator : ObservableRecipient, IRecen
     private Task? _loadTask;
     private CancellationTokenSource? _loadCts;
     private bool _isLoaded;
+    private readonly ILocalMediaSyncService _localSync;
+    private readonly SemaphoreSlim _syncGate = new(1, 1);
+    private readonly Dictionary<string, LocalMediaSnapshot> _fileSnapshots = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<IRecentItem> _unavailable = [];
+    private IDisposable? _watcher;
+    private CancellationTokenSource? _refreshDelay;
+    private DispatcherQueue? _dispatcher;
+    private bool _watching;
 
     public RecentMediaCoordinator(
         RecentContext recentContext,
@@ -63,6 +72,7 @@ public sealed partial class RecentMediaCoordinator : ObservableRecipient, IRecen
         ISourceMetadataService sourceMetadataService,
         IQueueService queueService,
         ILogger<RecentMediaCoordinator> logger,
+        ILocalMediaSyncService localSync,
         IMessenger? messenger = null,
         Func<PlaylistViewModel>? playlistFactory = null)
         : base(messenger ?? WeakReferenceMessenger.Default)
@@ -77,6 +87,7 @@ public sealed partial class RecentMediaCoordinator : ObservableRecipient, IRecen
         _sourceMetadataService = sourceMetadataService;
         _queueService = queueService;
         _logger = logger;
+        _localSync = localSync;
         _playlistFactory = playlistFactory ?? Ioc.Default.GetRequiredService<PlaylistViewModel>;
 
         _playlistsContext.Playlists.CollectionChanged += Playlists_CollectionChanged;
@@ -582,8 +593,129 @@ public sealed partial class RecentMediaCoordinator : ObservableRecipient, IRecen
     private static IRecentItem[] ToSnapshot(List<IRecentItem> items) =>
         items.Count == 0 ? [] : [.. items];
 
-    private void PublishSnapshot() =>
-        _recentContext.Recent = Volatile.Read(ref _items);
+    private void PublishSnapshot()
+    {
+        _recentContext.Recent = Volatile.Read(ref _items).Where(item => !_unavailable.Contains(item)).ToArray();
+        if (_watching) ResetWatcher();
+    }
+
+    private static string? GetLocalLocation(IRecentItem item) => item switch
+    {
+        RecentMediaItemViewModel { Media.Source: IFileMediaSource } media => media.Media.Location,
+        MediaCollectionViewModel collection => collection.SourcePath,
+        _ => null
+    };
+
+    /// <inheritdoc/>
+    public async Task SynchronizeAsync()
+    {
+        await _syncGate.WaitAsync();
+        try
+        {
+            foreach (IRecentItem item in Volatile.Read(ref _items))
+            {
+                string? location = GetLocalLocation(item);
+                if (location is null) continue;
+                string? token = item switch
+                {
+                    RecentMediaItemViewModel { Media.Source: IFileMediaSource fileSource } => fileSource.Token,
+                    MediaCollectionViewModel collection => collection.Token,
+                    _ => null
+                };
+                LocalMediaSnapshot snapshot = await _localSync.InspectAsync(location, token);
+                if (!Volatile.Read(ref _items).Contains(item)) continue;
+                if (snapshot.Availability == LocalMediaAvailability.Missing)
+                {
+                    _unavailable.Remove(item);
+                    _fileSnapshots.Remove(location);
+                    await RemoveAsync(item);
+                    continue;
+                }
+                if (snapshot.Availability == LocalMediaAvailability.Unavailable)
+                {
+                    _unavailable.Add(item);
+                    _fileSnapshots.Remove(location);
+                    continue;
+                }
+                _unavailable.Remove(item);
+                if (snapshot.Availability == LocalMediaAvailability.NotLocal) continue;
+                if (item is RecentMediaItemViewModel recent &&
+                    (!_fileSnapshots.TryGetValue(location, out LocalMediaSnapshot? previous) || previous != snapshot))
+                {
+                    // Resolve afresh: cached StorageFile handles can refer to a replaced file.
+                    StorageFile? file = await _filesService.TryGetFileFromPathAsync(location) ??
+                                        await _filesService.TryGetFileFromTokenAsync(((IFileMediaSource)recent.Media.Source).Token);
+                    if (!Volatile.Read(ref _items).Contains(item)) continue;
+                    if (file is null)
+                    {
+                        _unavailable.Add(item);
+                        continue;
+                    }
+                    recent.Media.UpdateSource(file);
+                    recent.Media.InvalidateFileDetails();
+                    await recent.Media.LoadDetailsAsync(_sourceMetadataService);
+                }
+                _fileSnapshots[location] = snapshot;
+            }
+            _unavailable.RemoveWhere(item => !Volatile.Read(ref _items).Contains(item));
+            var locations = Volatile.Read(ref _items).Select(GetLocalLocation).OfType<string>().ToHashSet(StringComparer.OrdinalIgnoreCase);
+            foreach (string stale in _fileSnapshots.Keys.Where(key => !locations.Contains(key)).ToArray()) _fileSnapshots.Remove(stale);
+            PublishSnapshot();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Could not synchronize recent local media.");
+        }
+        finally
+        {
+            _syncGate.Release();
+        }
+    }
+
+    /// <inheritdoc/>
+    public void StartWatching()
+    {
+        _dispatcher = DispatcherQueue.GetForCurrentThread();
+        _watching = true;
+        ResetWatcher();
+    }
+
+    private void ResetWatcher()
+    {
+        _watcher?.Dispose();
+        _watcher = _localSync.Watch(Volatile.Read(ref _items).Select(GetLocalLocation).OfType<string>(), OnLocalFilesChanged);
+    }
+
+    private void OnLocalFilesChanged()
+    {
+        _dispatcher?.TryEnqueue(async () =>
+        {
+            if (!_watching) return;
+            _refreshDelay?.Cancel();
+            using var delay = new CancellationTokenSource();
+            _refreshDelay = delay;
+            try
+            {
+                await Task.Delay(500, delay.Token);
+                if (_watching) await SynchronizeAsync();
+            }
+            catch (OperationCanceledException) { }
+            finally
+            {
+                if (_refreshDelay == delay) _refreshDelay = null;
+            }
+        });
+    }
+
+    /// <inheritdoc/>
+    public void StopWatching()
+    {
+        _watching = false;
+        _watcher?.Dispose();
+        _watcher = null;
+        _refreshDelay?.Cancel();
+        _dispatcher = null;
+    }
 
     private MediaViewModel? FindMusicLibrarySong(string location)
     {

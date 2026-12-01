@@ -3,6 +3,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
 using Screenbox.Core.MediaSources;
+using Screenbox.Core.Enums;
 using Windows.Storage;
 using Windows.Storage.FileProperties;
 using Windows.Storage.Streams;
@@ -16,11 +17,14 @@ public sealed class MediaThumbnailService : IMediaThumbnailService
 {
     private readonly IFilesService _filesService;
     private readonly ILogger<MediaThumbnailService> _logger;
+    private readonly VideoCoverService _videoCovers;
 
-    public MediaThumbnailService(IFilesService filesService, ILogger<MediaThumbnailService> logger)
+    public MediaThumbnailService(IFilesService filesService, ILogger<MediaThumbnailService> logger,
+        VideoCoverService videoCovers)
     {
         _filesService = filesService;
         _logger = logger;
+        _videoCovers = videoCovers;
     }
 
     /// <summary>
@@ -45,6 +49,9 @@ public sealed class MediaThumbnailService : IMediaThumbnailService
 
         try
         {
+            if (new FileMediaSource(file) is { MediaType: MediaPlaybackType.Video } video)
+                return await _videoCovers.OpenAsync(video, requestedSize, cancellationToken);
+
             // Use SingleItem mode to retrieve embedded album art with original aspect ratio.
             // https://learn.microsoft.com/windows/apps/develop/files/thumbnails
             StorageItemThumbnail? source = await file.GetThumbnailAsync(
@@ -101,6 +108,18 @@ public sealed class MediaThumbnailService : IMediaThumbnailService
         if (cancellationToken.IsCancellationRequested)
         {
             return null;
+        }
+
+        if (fileSource.MediaType == MediaPlaybackType.Video)
+        {
+            try
+            {
+                return await _videoCovers.OpenAsync(fileSource, requestedSize, cancellationToken);
+            }
+            catch (OperationCanceledException)
+            {
+                return null;
+            }
         }
 
         StorageFile? file = await _filesService.ResolveFileAsync(fileSource);

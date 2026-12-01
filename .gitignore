@@ -361,3 +361,23 @@ MigrationBackup/
 
 # Fody - auto-generated XML schema
 FodyWeavers.xsd
+
+# Lyrics preview: private media, local evidence, credentials and distributables
+lyrics-validation/
+validation-*/
+private-media/
+*.flac
+*.mp3
+*.m4a
+*.wav
+*.ogg
+*.lrc
+*.msix
+*.msixbundle
+*.msixupload
+*.appxsym
+*.p12
+*.pem
+*.key
+.env
+.env.*

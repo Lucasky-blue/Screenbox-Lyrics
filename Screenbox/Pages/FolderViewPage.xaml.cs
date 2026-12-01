@@ -6,6 +6,7 @@ using Screenbox.Core.ViewModels;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls;
 using Windows.UI.Xaml.Navigation;
+using Windows.UI.Core;
 
 // The Blank Page item template is documented at https://go.microsoft.com/fwlink/?LinkId=234238
 
@@ -31,6 +32,13 @@ public sealed partial class FolderViewPage : Page
         DataContext = Ioc.Default.GetRequiredService<FolderViewPageViewModel>();
         Common = Ioc.Default.GetRequiredService<CommonViewModel>();
         FolderView.ChoosingItemContainer += FolderViewOnChoosingItemContainer;
+        Loaded += (_, _) => Window.Current.Activated += OnWindowActivated;
+        Unloaded += (_, _) => Window.Current.Activated -= OnWindowActivated;
+    }
+
+    private async void OnWindowActivated(object sender, WindowActivatedEventArgs e)
+    {
+        if (e.WindowActivationState != CoreWindowActivationState.Deactivated) await ViewModel.RefreshAsync();
     }
 
     private void FolderViewOnChoosingItemContainer(ListViewBase sender, ChoosingItemContainerEventArgs args)

@@ -1,4 +1,5 @@
 using System.Linq;
+using System.Windows.Input;
 using CommunityToolkit.Mvvm.DependencyInjection;
 using Microsoft.UI.Xaml.Controls;
 using Screenbox.Core.ViewModels;
@@ -61,6 +62,18 @@ public sealed partial class PlayerControls : UserControl
     public void FocusFirstButton(FocusState value = FocusState.Programmatic)
     {
         PlayPauseButton.Focus(value);
+    }
+
+    /// <summary>Routes the existing text-track import row to the owning lyrics view.</summary>
+    internal void SetLyricsImportCommand(ICommand? command) => AudioTrackSubtitlePicker.SetLyricsImportCommand(command);
+
+    /// <summary>Dismisses the track menu before showing a file picker.</summary>
+    internal void HideTrackPicker() => AudioSubtitlePickerFlyout.Hide();
+
+    private void AudioAndCaptionMenuItem_OnClick(object sender, RoutedEventArgs e)
+    {
+        MoreButton.Flyout.Hide();
+        AudioSubtitlePickerFlyout.ShowAt(MoreButton);
     }
 
     private void CastMenuFlyoutItem_OnClick(object sender, RoutedEventArgs e)
