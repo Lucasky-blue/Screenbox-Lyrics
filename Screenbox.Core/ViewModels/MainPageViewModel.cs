@@ -262,7 +262,8 @@ public sealed partial class MainPageViewModel : ObservableRecipient,
     {
         try
         {
-            await _libraryCoordinator.FetchMusicAsync();
+            // Files may have been added while the app was closed and the index was stale.
+            await _libraryCoordinator.FetchMusicAsync(useCache: false);
         }
         catch (UnauthorizedAccessException)
         {

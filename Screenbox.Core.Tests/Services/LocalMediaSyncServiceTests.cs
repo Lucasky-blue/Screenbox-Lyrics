@@ -10,6 +10,33 @@ namespace Screenbox.Core.Tests.Services;
 public sealed class LocalMediaSyncServiceTests
 {
     [Test]
+    public async Task WatchLibrary_DiscoversSongsInPreviouslyEmptyNestedFolders()
+    {
+        using var fixture = new TestDirectoryFixture();
+        string album = Path.Combine(fixture.DirectoryPath, "artist", "album");
+        Directory.CreateDirectory(album);
+        var changed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using IDisposable subscription = new LocalMediaSyncService().WatchLibrary(
+            new[] { fixture.DirectoryPath }, () => changed.TrySetResult());
+        await File.WriteAllTextAsync(Path.Combine(album, "new.flac"), "fixture");
+        await changed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+    }
+
+    [Test]
+    public async Task WatchLibrary_DoesNotObserveSiblingLibraryTrees()
+    {
+        using var fixture = new TestDirectoryFixture();
+        string library = Directory.CreateDirectory(Path.Combine(fixture.DirectoryPath, "music")).FullName;
+        string sibling = Directory.CreateDirectory(Path.Combine(fixture.DirectoryPath, "unrelated")).FullName;
+        int notifications = 0;
+        using IDisposable subscription = new LocalMediaSyncService().WatchLibrary(
+            new[] { library }, () => Interlocked.Increment(ref notifications));
+        await File.WriteAllTextAsync(Path.Combine(sibling, "new.flac"), "fixture");
+        await Task.Delay(300);
+        await Assert.That(notifications).IsEqualTo(0);
+    }
+
+    [Test]
     public async Task Watch_IndividualFileIgnoresSiblingChanges()
     {
         using var fixture = new TestDirectoryFixture();

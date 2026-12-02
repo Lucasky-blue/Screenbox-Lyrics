@@ -39,7 +39,26 @@
   reopening the folder/playing its shortcut resolves the current contents.
 - Notifications are best-effort. Network shares, broker-only access and unavailable
   devices may not support watchers; navigation/window activation is the fallback.
-  There is no periodic disk scanning or recursive observer for unopened folders.
+  There is no periodic disk scanning. Recursive observation is limited to explicitly
+  configured music/video library roots; recent files and folder pages retain shallow watches.
+
+## Library discovery correction (1.0.0.11)
+
+- Music startup, page load and activation enumerate without the Windows index or
+  cached change-journal shortcut, recovering additions made while the app was closed.
+- Both query and local notifications request the same debounced non-indexed scan;
+  a later query notification can no longer downgrade a local change to a cache read.
+- Library watches start before enumeration and remain alive across refreshes. They
+  include previously empty nested folders. Library definition/settings changes
+  rebuild subscriptions and trigger discovery. Queries are evaluated to arm notifications.
+- No playlist schema or data changes. Large libraries incur a fresh enumeration on
+  returning to Music; this intentionally favors correctness over the journal shortcut.
+- Validation on 2026-12-02: Release/x64 unsigned package built successfully; all 13
+  targeted LocalMediaSyncService, MusicPageViewModel and FolderViewPageViewModel tests
+  passed. The deployed app discovered two previously uncached songs on startup without
+  manual refresh. A generated WAV in a new three-level library subfolder automatically
+  appeared in the SQLite cache and disappeared after deletion (6 -> 7 -> 6).
+  Original media hashes were unchanged. This is not a full-suite or visual UI sign-off.
 
 ## Validation
 

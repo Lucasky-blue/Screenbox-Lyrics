@@ -87,6 +87,13 @@ public sealed partial class LocalMediaSyncService : ILocalMediaSyncService
 
     /// <inheritdoc/>
     public IDisposable Watch(IEnumerable<string> locations, Action changed)
+        => WatchCore(locations, changed, false);
+
+    /// <inheritdoc/>
+    public IDisposable WatchLibrary(IEnumerable<string> folders, Action changed)
+        => WatchCore(folders, changed, true);
+
+    private static IDisposable WatchCore(IEnumerable<string> locations, Action changed, bool recursive)
     {
         var watchers = new List<FileSystemWatcher>();
         // Watching parents also detects a watched file/folder being renamed or deleted.
@@ -110,7 +117,8 @@ public sealed partial class LocalMediaSyncService : ILocalMediaSyncService
             {
                 watcher = new FileSystemWatcher(directory)
                 {
-                    IncludeSubdirectories = false,
+                    // Parent watches only observe the selected target, never the whole drive.
+                    IncludeSubdirectories = recursive && targets is null,
                     NotifyFilter = NotifyFilters.FileName | NotifyFilters.DirectoryName | NotifyFilters.LastWrite | NotifyFilters.Size
                 };
                 FileSystemEventHandler onChanged = (_, args) =>

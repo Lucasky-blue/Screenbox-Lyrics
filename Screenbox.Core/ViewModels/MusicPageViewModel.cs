@@ -51,14 +51,14 @@ public sealed partial class MusicPageViewModel : ObservableRecipient,
         AddFolderCommand.NotifyCanExecuteChanged();
     }
 
-    /// <summary>Rechecks cached library files when returning to the music page.</summary>
+    /// <summary>Discovers files independently of the index and change journal on return.</summary>
     public async Task RefreshAsync()
     {
         if (_refreshing) return;
         _refreshing = true;
         try
         {
-            await _libraryCoordinator.FetchMusicAsync();
+            await _libraryCoordinator.FetchMusicAsync(useCache: false);
         }
         catch (Exception ex)
         {

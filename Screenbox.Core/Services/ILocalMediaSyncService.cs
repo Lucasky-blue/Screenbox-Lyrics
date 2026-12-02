@@ -18,4 +18,7 @@ public interface ILocalMediaSyncService
 
     /// <summary>Returns a disposable subscription. Notifications may arrive on a worker thread.</summary>
     IDisposable Watch(IEnumerable<string> locations, Action changed);
+
+    /// <summary>Observes explicitly configured library folders, including their descendants.</summary>
+    IDisposable WatchLibrary(IEnumerable<string> folders, Action changed) => Watch(folders, changed);
 }
