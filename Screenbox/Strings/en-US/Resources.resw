@@ -1242,5 +1242,17 @@
   <data name="LyricsAlignmentOptionRight" xml:space="preserve">
     <value>Right</value>
   </data>
+  <data name="SettingsMusicPresentationHeader" xml:space="preserve">
+    <value>Music presentation</value>
+  </data>
+  <data name="SettingsMusicPresentationDescription" xml:space="preserve">
+    <value>Choose the classic cover card or a static mirrored artwork background. Changes apply immediately.</value>
+  </data>
+  <data name="MusicPresentationStyleClassic" xml:space="preserve">
+    <value>Classic</value>
+  </data>
+  <data name="MusicPresentationStyleMirrorExtension" xml:space="preserve">
+    <value>Mirror extension (preview)</value>
+  </data>
 </root>
 

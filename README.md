@@ -6,12 +6,13 @@
 
 - 本地 LRC 与 FLAC 内嵌时间轴歌词；同名、可访问的外置 LRC 优先。
 - 静态封面与模糊背景、封面取色、双语歌词。
+- 可选 Mirror 镜像音乐界面：自适应封面与歌词、简洁播放控件；底部播放栏同步封面强调色。Classic 仍为默认。
 - 当前句平滑居中、明暗过渡、手动浏览后恢复跟随。
 - 可保存的居左／居中／居右设置。
 - 独立应用标识 `Screenbox.LocalLyrics`，不替换微软商店版。
 
 **当前选择不签名，以可修改、可自行构建的源码预览形式分享。**
-Release/x64 构建和包内资源检查已通过；未签名 MSIX 不是面向普通用户的双击安装包。
+1.0.0.12 的 Release/x64 构建和 64 项针对性测试通过；既有包内资源检查属于早期候选包，不代表本版安装验证。未签名 MSIX 不是面向普通用户的双击安装包。
 不要求申请证书或导入根证书。歌曲、歌词和个人专辑封面不随源码提供；
 测试目录仅包含自制的色块视频与封面样例。
 
@@ -26,11 +27,12 @@ This is a community-modified fork, not an official product from the original aut
 
 - Local LRC files and timestamped lyrics embedded in FLAC files; an accessible external LRC file with the same base filename takes priority.
 - Static cover art and blurred backgrounds, cover-based color extraction, and bilingual lyrics.
+- Optional Mirror music presentation with responsive artwork/lyrics, minimal playback controls and artwork accents in the library playback bar. Classic remains the default.
 - Smooth centering of the current lyric line, brightness transitions, and automatic follow resuming after manual browsing.
 - Persistent left, center, and right alignment settings.
 - A separate application identity, `Screenbox.LocalLyrics`, which does not replace the Microsoft Store version.
 
-**This preview is distributed unsigned, as source code that you can modify and build yourself.** The Release/x64 build and package resource checks have passed; the unsigned MSIX is not a double-click installer intended for general users. There is no requirement to obtain a signing certificate or import a root certificate. Songs, lyrics, and personal album artwork are not included in the source distribution; the test directory contains only self-created solid-color video and cover-image samples.
+**This preview is distributed unsigned, as source code that you can modify and build yourself.** Version 1.0.0.12 passed a Release/x64 build and 64 targeted tests; earlier package-resource checks do not certify installation of this version. An unsigned MSIX is not a double-click installer intended for general users. There is no requirement to obtain a signing certificate or import a root certificate. Songs, lyrics, and personal album artwork are not included in the source distribution; the test directory contains only self-created solid-color video and cover-image samples.
 
 Read: [Lyrics usage](docs/LOCAL_LYRICS.md) · [Build and release status](docs/RELEASE.md) · [Source sharing guide](docs/SOURCE_SHARING.md) · [Modification history](docs/LYRICS_CHANGES.md).
 

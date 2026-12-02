@@ -12,6 +12,36 @@ namespace Screenbox.Core.Tests.Contexts;
 public partial class SettingsContextTests
 {
     [Test]
+    public async Task MusicPresentationStyle_DefaultAndInvalidValues_UseClassic()
+    {
+        var storage = new MemorySettingsStorage();
+        var context = new PlayerSettingsContext(storage);
+        await Assert.That(context.MusicPresentationStyle).IsEqualTo(MusicPresentationStyle.Classic);
+        storage.SetValue("Player/MusicPresentationStyle", 999);
+        context = new PlayerSettingsContext(storage);
+        await Assert.That(context.MusicPresentationStyle).IsEqualTo(MusicPresentationStyle.Classic);
+        context.MusicPresentationStyle = (MusicPresentationStyle)(-1);
+        await Assert.That(storage.GetValue("Player/MusicPresentationStyle", -1)).IsEqualTo(0);
+    }
+
+    [Test]
+    [Arguments(MusicPresentationStyle.Classic)]
+    [Arguments(MusicPresentationStyle.MirrorExtension)]
+    public async Task MusicPresentationStyle_PersistsAndNotifiesOnce(MusicPresentationStyle style)
+    {
+        var storage = new MemorySettingsStorage();
+        var context = new PlayerSettingsContext(storage);
+        int changes = 0;
+        string? property = null;
+        context.PropertyChanged += (_, e) => { changes++; property = e.PropertyName; };
+        context.MusicPresentationStyle = style;
+        context.MusicPresentationStyle = style;
+        await Assert.That(changes).IsEqualTo(1);
+        await Assert.That(property).IsEqualTo(nameof(PlayerSettingsContext.MusicPresentationStyle));
+        await Assert.That(new PlayerSettingsContext(storage).MusicPresentationStyle).IsEqualTo(style);
+    }
+
+    [Test]
     public async Task LyricsAlignment_Default_IsCenter()
     {
         var context = new PlayerSettingsContext(new MemorySettingsStorage());

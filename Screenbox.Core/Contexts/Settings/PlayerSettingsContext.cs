@@ -14,6 +14,7 @@ public sealed partial class PlayerSettingsContext : SettingsContextBase<PlayerSe
 {
     private const string AutoResizeKey = "Player/AutoResize";
     private const string LyricsAlignmentKey = "Player/LyricsAlignment";
+    private const string MusicPresentationStyleKey = "Player/MusicPresentationStyle";
     private const string ShowControlsKey = "Player/ShowControls";
     private const string ControlsHideDelayKey = "Player/ControlsHideDelay";
     private const string ShowChaptersKey = "Player/ShowChapters";
@@ -51,6 +52,17 @@ public sealed partial class PlayerSettingsContext : SettingsContextBase<PlayerSe
     {
         get => Get(AutoResizeKey, PlayerAutoResizeOption.Never);
         set => Set(AutoResizeKey, value);
+    }
+
+    /// <summary>Persisted artwork style, with a safe fallback for missing or invalid values.</summary>
+    public MusicPresentationStyle MusicPresentationStyle
+    {
+        get
+        {
+            var value = Get(MusicPresentationStyleKey, MusicPresentationStyle.Classic);
+            return Enum.IsDefined(value) ? value : MusicPresentationStyle.Classic;
+        }
+        set => Set(MusicPresentationStyleKey, Enum.IsDefined(value) ? value : MusicPresentationStyle.Classic);
     }
 
     public bool ShowControls

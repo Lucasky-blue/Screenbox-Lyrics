@@ -46,6 +46,8 @@ public sealed partial class SettingsPageViewModel : ObservableRecipient
 
     public IReadOnlyList<LyricsAlignmentOption> LyricsAlignmentOptions { get; } = Enum.GetValues<LyricsAlignmentOption>();
 
+    public IReadOnlyList<MusicPresentationStyle> MusicPresentationStyles { get; } = Enum.GetValues<MusicPresentationStyle>();
+
     public IReadOnlyList<int> VolumeBoostOptions { get; } = _volumeOptions;
 
     public IReadOnlyList<int> PlayerSeekStepOptions { get; } = new[] { 5, 10, 15, 20, 30 };

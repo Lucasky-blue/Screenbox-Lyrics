@@ -26,7 +26,9 @@ public sealed partial class LyricsControl : UserControl
     internal LyricsViewModel ViewModel { get; } = Ioc.Default.GetRequiredService<LyricsViewModel>();
     private readonly PlayerSettingsContext _playerSettings = Ioc.Default.GetRequiredService<PlayerSettingsContext>();
     private Brush _accent = new SolidColorBrush(Windows.UI.Color.FromArgb(255, 209, 197, 233));
-    private readonly Brush _inactiveBrush = new SolidColorBrush(Windows.UI.Color.FromArgb(255, 202, 202, 209));
+    private Brush _inactiveBrush = new SolidColorBrush(Windows.UI.Color.FromArgb(255, 202, 202, 209));
+    private bool _opaqueInactive;
+    private double _presentationScale = 1;
     private readonly ConditionalWeakTable<TextBlock, LineVisualState> _lineVisuals = new();
     private bool _highContrast;
     private readonly UISettings _uiSettings = new();
@@ -47,10 +49,12 @@ public sealed partial class LyricsControl : UserControl
     }
 
     /// <summary>Changes the realized lyric colors without rebuilding the virtualized collection.</summary>
-    public void SetAccent(Brush brush, bool highContrast)
+    public void SetAccent(Brush brush, bool highContrast, Brush? inactive = null)
     {
         _accent = brush;
         _highContrast = highContrast;
+        _inactiveBrush = inactive ?? new SolidColorBrush(Windows.UI.Color.FromArgb(255, 202, 202, 209));
+        _opaqueInactive = inactive is not null;
         UpdateLineColors();
         if (_highContrast && _animating) ScrollToCurrent();
     }
@@ -61,11 +65,31 @@ public sealed partial class LyricsControl : UserControl
             args.RegisterUpdateCallback((_, updated) => ApplyLineColor(updated.ItemContainer, false));
     }
 
+    /// <summary>Scales realized and subsequently recycled lines without rebuilding the lyrics collection.</summary>
+    public void SetPresentationScale(double scale)
+    {
+        scale = Math.Clamp(scale, 0.55, 1.35);
+        if (Math.Abs(_presentationScale - scale) < 0.001) return;
+        _presentationScale = scale;
+        StatusText.FontSize = 14 * scale;
+        StatusText.Margin = new Thickness(24 * scale);
+        UpdateLineColors();
+        UpdateSpacing();
+    }
+
+    [DynamicWindowsRuntimeCast(typeof(Grid))]
     private void ApplyLineColor(Windows.UI.Xaml.Controls.Primitives.SelectorItem container, bool animate = true)
     {
         if (container.Content is not LyricLineViewModel line) return;
         var text = container.FindDescendant<TextBlock>();
         if (text is null) return;
+        text.FontSize = 26 * _presentationScale;
+        text.Margin = new Thickness(8 * _presentationScale, 0, 8 * _presentationScale, 0);
+        if (text.Parent is Grid row)
+        {
+            row.MinHeight = 64 * _presentationScale;
+            row.Padding = new Thickness(0, 16 * _presentationScale, 0, 16 * _presentationScale);
+        }
         text.TextAlignment = _playerSettings.LyricsAlignment switch
         {
             LyricsAlignmentOption.Left => TextAlignment.Left,
@@ -74,7 +98,7 @@ public sealed partial class LyricsControl : UserControl
         };
         text.Foreground = line.IsCurrent || _highContrast ? _accent : _inactiveBrush;
         var visual = ElementCompositionPreview.GetElementVisual(text);
-        float opacity = line.IsCurrent || _highContrast ? 1f : 0.62f;
+        float opacity = line.IsCurrent || _highContrast || _opaqueInactive ? 1f : 0.62f;
         var state = _lineVisuals.GetValue(text, static _ => new LineVisualState());
         bool canAnimate = animate && _loaded && _uiSettings.AnimationsEnabled && !_highContrast;
         // Most realized rows do not change at a timestamp boundary. Leave their
@@ -276,7 +300,7 @@ public sealed partial class LyricsControl : UserControl
 
     private void UpdateSpacing()
     {
-        double space = Math.Max(0, LyricsList.ActualHeight / 2 - 32);
+        double space = Math.Max(0, LyricsList.ActualHeight / 2 - 32 * _presentationScale);
         LeadingSpace.Height = space;
         TrailingSpace.Height = space;
     }

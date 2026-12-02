@@ -10,12 +10,14 @@ using CommunityToolkit.WinUI;
 using Screenbox.Controls;
 using Screenbox.Converters;
 using Screenbox.Core.Enums;
+using Screenbox.Core.Contexts;
 using Screenbox.Core.ViewModels;
 using Screenbox.Helpers;
 using Windows.ApplicationModel.DataTransfer;
 using Windows.Foundation;
 using Windows.System;
 using Windows.UI.Core;
+using Windows.UI.ViewManagement;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls;
 using Windows.UI.Xaml.Controls.Primitives;
@@ -41,6 +43,12 @@ public sealed partial class PlayerPage : Page
     private CancellationTokenSource? _animationCancellationTokenSource;
     private bool _startup;
     private readonly AsyncRelayCommand _openLyricsCommand;
+    private readonly PlayerSettingsContext _musicSettings = Ioc.Default.GetRequiredService<PlayerSettingsContext>();
+    private readonly AccessibilitySettings _accessibility = new();
+    private MediaViewModel? _paletteMedia;
+    private ArtworkPaletteCache.Palette? _barPalette;
+    private int _paletteRequest;
+    private bool _paletteListening;
 
     public PlayerPage()
     {
@@ -55,6 +63,7 @@ public sealed partial class PlayerPage : Page
         ViewModel.PropertyChanged += ViewModelOnPropertyChanged;
         AlbumArtImage.RegisterPropertyChangedCallback(ImageBrush.ImageSourceProperty, AlbumArtImageOnSourceChanged);
         LayoutRoot.ActualThemeChanged += OnActualThemeChanged;
+        Unloaded += OnUnloaded;
     }
 
     protected override void OnNavigatedTo(NavigationEventArgs e)
@@ -117,6 +126,13 @@ public sealed partial class PlayerPage : Page
 
     private void OnLoaded(object sender, RoutedEventArgs e)
     {
+        if (!_paletteListening)
+        {
+            _paletteListening = true;
+            _musicSettings.PropertyChanged += OnMusicSettingsChanged;
+            _accessibility.HighContrastChanged += OnMusicHighContrastChanged;
+            ObservePaletteMedia();
+        }
         if (LayoutRoot.Transitions.Count != 0) return;
         PaneThemeTransition transition = new()
         {
@@ -185,6 +201,9 @@ public sealed partial class PlayerPage : Page
     {
         switch (e.PropertyName)
         {
+            case nameof(PlayerPageViewModel.Media):
+                ObservePaletteMedia();
+                break;
             case nameof(PlayerPageViewModel.ControlsHidden):
                 VisualStateManager.GoToState(this, ViewModel.ControlsHidden ? "ControlsHidden" : "ControlsVisible", true);
                 if (!ViewModel.ControlsHidden)
@@ -329,19 +348,93 @@ public sealed partial class PlayerPage : Page
         if (showLyrics)
         {
             FindName(nameof(LyricsPanel));
+            LyricsPanel.PaletteChanged -= OnMusicPaletteChanged;
+            LyricsPanel.PaletteChanged += OnMusicPaletteChanged;
             LyricsPanel.SetPlayer(ViewModel);
             LyricsPanel.Visibility = Visibility.Visible;
         }
         else if (LyricsPanel is not null)
         {
+            LyricsPanel.PaletteChanged -= OnMusicPaletteChanged;
             UnloadObject(LyricsPanel);
         }
+        UpdateMusicChromeTheme();
+        RefreshBarPalette();
         AlbumArtPanel.Opacity = showLyrics ? 0 : 1;
         if (showLyrics) BackgroundArtAnimation.Pause();
 
         // Update lively options button visibility
         // TODO: Use XAML visual state to encode this logic
         LivelyOptionsButton.Visibility = Visibility.Collapsed;
+    }
+
+    private void OnMusicPaletteChanged(object? sender, EventArgs e) => UpdateMusicChromeTheme();
+
+    /// <summary>Adapt controls instead of adding a shade over mirror artwork; reset on leaving music.</summary>
+    private void UpdateMusicChromeTheme()
+    {
+        ElementTheme theme = ViewModel.AudioOnly && ViewModel.PlayerVisibility == PlayerVisibilityState.Visible &&
+            ViewModel.ViewMode != WindowViewMode.Compact && LyricsPanel is not null
+            ? LyricsPanel.ChromeTheme : ElementTheme.Default;
+        PlayerTitleBar.RequestedTheme = theme;
+        PlayerControls.RequestedTheme = theme;
+        var accent = theme == ElementTheme.Default ? null : LyricsPanel?.ChromeAccent;
+        bool expanded = theme != ElementTheme.Default;
+        if (UseBarPalette && _barPalette is not null)
+            accent = LayoutRoot.ActualTheme == ElementTheme.Light ? _barPalette.LightBackground : _barPalette.DarkBackground;
+        PlayerControls.SetMusicPresentation(accent, expanded);
+    }
+
+    private bool UseBarPalette => _paletteListening && ViewModel.AudioOnly &&
+        ViewModel.PlayerVisibility == PlayerVisibilityState.Minimal && ViewModel.ViewMode == WindowViewMode.Default &&
+        _musicSettings.MusicPresentationStyle == MusicPresentationStyle.MirrorExtension && !_accessibility.HighContrast;
+
+    /// <summary>Observe the existing media; no additional player or playback subscription is created.</summary>
+    private void ObservePaletteMedia()
+    {
+        if (_paletteMedia is not null) _paletteMedia.PropertyChanged -= OnPaletteMediaChanged;
+        _paletteMedia = _paletteListening ? ViewModel.Media : null;
+        if (_paletteMedia is not null) _paletteMedia.PropertyChanged += OnPaletteMediaChanged;
+        _barPalette = null;
+        RefreshBarPalette();
+    }
+
+    private void OnPaletteMediaChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName != nameof(MediaViewModel.Thumbnail)) return;
+        _barPalette = null;
+        RefreshBarPalette();
+    }
+
+    /// <summary>Ignore stale async results after track changes or leaving the library bar.</summary>
+    private async void RefreshBarPalette()
+    {
+        int request = ++_paletteRequest;
+        UpdateMusicChromeTheme();
+        var media = _paletteMedia;
+        if (!UseBarPalette || media is null) return;
+        var palette = await ArtworkPaletteCache.GetAsync(media);
+        if (request != _paletteRequest || media != _paletteMedia || !UseBarPalette) return;
+        _barPalette = palette;
+        UpdateMusicChromeTheme();
+    }
+
+    private void OnMusicSettingsChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(PlayerSettingsContext.MusicPresentationStyle)) RefreshBarPalette();
+    }
+
+    private async void OnMusicHighContrastChanged(AccessibilitySettings sender, object args)
+    {
+        await Dispatcher.RunAsync(CoreDispatcherPriority.Normal, RefreshBarPalette);
+    }
+
+    private void OnUnloaded(object sender, RoutedEventArgs e)
+    {
+        _paletteListening = false;
+        _musicSettings.PropertyChanged -= OnMusicSettingsChanged;
+        _accessibility.HighContrastChanged -= OnMusicHighContrastChanged;
+        ObservePaletteMedia();
     }
 
     /// <summary>Restores the audio presentation before importing through the shared subtitle entry.</summary>
@@ -423,6 +516,7 @@ public sealed partial class PlayerPage : Page
     private void OnActualThemeChanged(FrameworkElement sender, object args)
     {
         UpdateBackgroundAcrylicOpacity(ActualTheme);
+        UpdateMusicChromeTheme();
     }
 
     private void UpdateBackgroundAcrylicOpacity(ElementTheme theme)

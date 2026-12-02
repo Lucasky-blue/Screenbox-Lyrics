@@ -27,6 +27,12 @@
                 </Rectangle.Fill>
             </Rectangle>
         </Grid>
+        <Grid x:Name="MirrorAtmosphere" Visibility="Collapsed" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw">
+            <Canvas x:Name="MirrorCanvas">
+                <Image x:Name="MirrorBackdrop" Stretch="Fill" />
+                <Image x:Name="MirrorCover" Stretch="Fill" />
+            </Canvas>
+        </Grid>
         <Grid x:Name="ContentLayout" Margin="56,100,56,112" MaxWidth="1440">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition x:Name="CoverColumn" Width="0.9*" />

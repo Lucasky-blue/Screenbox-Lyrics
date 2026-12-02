@@ -7,6 +7,10 @@ public static class AlbumPalette
 {
     /// <summary>Chooses a populated chromatic bucket, then ensures readable text on a dark backdrop.</summary>
     public static (byte R, byte G, byte B) ExtractAccent(byte[] bgra)
+        => ExtractAccent(bgra, false);
+
+    /// <summary>Extracts a cover-derived accent with a light-background alternative for mirror controls.</summary>
+    public static (byte R, byte G, byte B) ExtractAccent(byte[] bgra, bool lightBackground)
     {
         ArgumentNullException.ThrowIfNull(bgra);
         var counts = new int[512];
@@ -35,10 +39,21 @@ public static class AlbumPalette
             if (score > best) { best = score; selected = i; }
         }
 
-        if (selected < 0) return (209, 197, 233);
+        if (selected < 0) return lightBackground ? ((byte)75, (byte)60, (byte)100) : ((byte)209, (byte)197, (byte)233);
         double rr = (double)red[selected] / counts[selected];
         double gg = (double)green[selected] / counts[selected];
         double bb = (double)blue[selected] / counts[selected];
+        if (lightBackground)
+        {
+            // Preserve hue while providing contrast against a conservative light gray reference.
+            while ((Luminance(200, 200, 200) + 0.05) / (Luminance(rr, gg, bb) + 0.05) < 4.5)
+            {
+                rr *= 0.92;
+                gg *= 0.92;
+                bb *= 0.92;
+            }
+            return ((byte)Math.Floor(rr), (byte)Math.Floor(gg), (byte)Math.Floor(bb));
+        }
         // Conservative upper bound for the heavily dimmed artwork background (#505050).
         while ((Luminance(rr, gg, bb) + 0.05) / (Luminance(80, 80, 80) + 0.05) < 4.5)
         {

@@ -42,6 +42,9 @@ public sealed partial class VolumeControl : UserControl
 
     internal VolumeViewModel ViewModel => (VolumeViewModel)DataContext;
 
+    /// <summary>Reuses seek-thumb reveal behavior without changing volume values or input handling.</summary>
+    internal void SetMinimalAppearance(bool enabled) => VolumeSlider.RevealThumbOnInteraction = enabled;
+
     public VolumeControl()
     {
         this.InitializeComponent();

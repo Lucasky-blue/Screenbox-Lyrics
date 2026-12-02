@@ -90,6 +90,7 @@ foreach ($name in $required) {
     if ($name -notin $relativeNames) { throw "Required source file was excluded: $name" }
 }
 
+Add-Type -AssemblyName System.IO.Compression
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $manifest = [Collections.Generic.List[object]]::new()
 $zip = [IO.Compression.ZipFile]::Open($OutputPath, [IO.Compression.ZipArchiveMode]::Create)

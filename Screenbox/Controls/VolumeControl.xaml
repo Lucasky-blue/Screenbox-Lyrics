@@ -71,7 +71,7 @@
             Canvas.ZIndex="{ThemeResource BoostIndicatorZIndex}"
             CornerRadius="{Binding Source={StaticResource SliderTrackCornerRadius}, Converter={StaticResource RightCornerRadiusFilterConverter}}"
             IsHitTestVisible="False" />
-        <Slider
+        <controls:CustomSlider
             x:Name="VolumeSlider"
             Grid.Column="1"
             VerticalAlignment="Center"
@@ -80,6 +80,7 @@
             IsThumbToolTipEnabled="{x:Bind ShowValueText, Converter={StaticResource BoolNegationConverter}, Mode=OneWay}"
             Maximum="{x:Bind ViewModel.MaxVolume, Mode=OneWay}"
             PointerWheelChanged="VolumeSlider_OnPointerWheelChanged"
+            Style="{StaticResource DefaultSliderStyle}"
             Value="{x:Bind ViewModel.Volume, Mode=TwoWay}" />
 
         <TextBlock

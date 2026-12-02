@@ -3,9 +3,11 @@ using System.Windows.Input;
 using CommunityToolkit.Mvvm.DependencyInjection;
 using Microsoft.UI.Xaml.Controls;
 using Screenbox.Core.ViewModels;
+using Screenbox.Core.Helpers;
 using Screenbox.Helpers;
 using Screenbox.UI;
 using Windows.System;
+using Windows.UI;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls;
 using Windows.UI.Xaml.Controls.Primitives;
@@ -50,13 +52,52 @@ public sealed partial class PlayerControls : UserControl
     ];
 
     private Flyout? _castFlyout;
+    private bool _musicPresentation;
+    private readonly PlaybackAccentScope _musicAccent;
+    private readonly PlaybackAccentScope _volumeFlyoutAccent;
+    private readonly VolumeControl _flyoutVolume;
 
+    [DynamicWindowsRuntimeCast(typeof(Flyout))]
+    [DynamicWindowsRuntimeCast(typeof(VolumeControl))]
     public PlayerControls()
     {
         this.InitializeComponent();
         DataContext = Ioc.Default.GetRequiredService<PlayerControlsViewModel>();
         Common = Ioc.Default.GetRequiredService<CommonViewModel>();
         PlaybackSession = Ioc.Default.GetRequiredService<PlaybackSessionViewModel>();
+        _musicAccent = new PlaybackAccentScope(this);
+        _flyoutVolume = (VolumeControl)((Flyout)Resources["VolumeControlFlyout"]).Content;
+        _volumeFlyoutAccent = new PlaybackAccentScope(_flyoutVolume);
+        SizeChanged += (_, _) => UpdateMusicControlsInset();
+    }
+
+    /// <summary>Reuses the existing seek control below buttons and scopes cover colors to music only.</summary>
+    internal void SetMusicPresentation(Color? accent, bool expanded = true)
+    {
+        _musicPresentation = expanded && accent.HasValue;
+        TimeDisplay.Visibility = _musicPresentation ? Visibility.Collapsed : Visibility.Visible;
+        SeekBar.SetMinimalAppearance(_musicPresentation);
+        VolumeControl.SetMinimalAppearance(_musicPresentation);
+        _flyoutVolume.SetMinimalAppearance(_musicPresentation);
+        AdaptiveHiddenControlSizeTrigger.TargetElement = _musicPresentation ? ControlsLayout : this;
+        UpdateMusicControlsInset();
+        Grid.SetRow(SeekBar, _musicPresentation ? 2 : 0);
+        SetPlaybackAccent(accent);
+    }
+
+    /// <summary>Colors shared controls without changing their layout, labels or thumb behavior.</summary>
+    internal void SetPlaybackAccent(Color? accent)
+    {
+        _musicAccent.SetColor(accent);
+        _flyoutVolume.RequestedTheme = accent.HasValue ? RequestedTheme : ElementTheme.Default;
+        _volumeFlyoutAccent.SetColor(accent);
+    }
+
+    /// <summary>Inset the shared controls without overriding the player's compact/fullscreen padding.</summary>
+    private void UpdateMusicControlsInset()
+    {
+        double inset = _musicPresentation ? MusicPresentationLayout.ControlsInset(ActualWidth) : 0;
+        ControlsLayout.Margin = new Thickness(inset, 0, inset, _musicPresentation ? 4 : 0);
     }
 
     public void FocusFirstButton(FocusState value = FocusState.Programmatic)

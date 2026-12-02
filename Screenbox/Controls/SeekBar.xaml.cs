@@ -32,6 +32,9 @@ public sealed partial class SeekBar : UserControl
     }
 
     internal SeekBarViewModel ViewModel => (SeekBarViewModel)DataContext;
+
+    /// <summary>Changes only thumb visibility, retaining the existing seek and time-preview behavior.</summary>
+    internal void SetMinimalAppearance(bool enabled) => SeekBarSlider.RevealThumbOnInteraction = enabled;
     private readonly DispatcherQueueTimer _previewToolTipTimer;
     private Thumb? _seekBarThumb;
 

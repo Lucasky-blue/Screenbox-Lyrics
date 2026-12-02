@@ -324,6 +324,7 @@
     </UserControl.Resources>
 
     <Grid
+        x:Name="ControlsLayout"
         Padding="{x:Bind Padding, Mode=OneWay}"
         Background="{x:Bind Background, Mode=OneWay}"
         BackgroundTransition="{x:Bind BackgroundTransition, Mode=OneWay}"

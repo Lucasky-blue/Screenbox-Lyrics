@@ -32,6 +32,30 @@ public class AlbumPaletteTests
     }
 
     [Test]
+    [Arguments(0, 0, 0)]
+    [Arguments(255, 255, 255)]
+    [Arguments(180, 20, 80)]
+    [Arguments(0, 0, 255)]
+    public async Task ExtractAccent_LightBackground_UsesDarkReadableCoverColor(int r, int g, int b)
+    {
+        byte[] pixels = [(byte)b, (byte)g, (byte)r, 255];
+        var color = AlbumPalette.ExtractAccent(pixels, true);
+        static double Linear(double v) => v / 255 <= 0.04045 ? v / 3294.6 : Math.Pow((v / 255 + 0.055) / 1.055, 2.4);
+        double luminance = 0.2126 * Linear(color.R) + 0.7152 * Linear(color.G) + 0.0722 * Linear(color.B);
+        await Assert.That((Linear(200) + 0.05) / (luminance + 0.05) >= 4.5).IsTrue();
+        await Assert.That(AlbumPalette.ExtractAccent(pixels, false)).IsEqualTo(AlbumPalette.ExtractAccent(pixels));
+        if (r > g && r > b) await Assert.That(color.R > color.G && color.R > color.B).IsTrue();
+        if (b > g && b > r) await Assert.That(color.B > color.G && color.B > color.R).IsTrue();
+    }
+
+    [Test]
+    public async Task ExtractAccent_LightFallback_IsDeterministicAndIgnoresTransparentPixels()
+    {
+        await Assert.That(AlbumPalette.ExtractAccent([], true)).IsEqualTo(((byte)75, (byte)60, (byte)100));
+        await Assert.That(AlbumPalette.ExtractAccent([255, 255, 255, 0], true)).IsEqualTo(AlbumPalette.ExtractAccent([], true));
+    }
+
+    [Test]
     public async Task Blur_UniformImage_PreservesColorAndInput()
     {
         byte[] original = [10, 20, 30, 255, 10, 20, 30, 255];

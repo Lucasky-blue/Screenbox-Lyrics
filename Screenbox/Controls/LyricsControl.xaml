@@ -44,6 +44,7 @@
             </ListView.ItemTemplate>
         </ListView>
         <TextBlock
+            x:Name="StatusText"
             Margin="24"
             HorizontalAlignment="Center"
             VerticalAlignment="Center"
