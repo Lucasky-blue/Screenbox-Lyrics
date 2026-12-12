@@ -216,6 +216,7 @@ public partial class FolderViewPageViewModel : ObservableRecipient,
         WatchQuery(query);
         int version = _navigationVersion;
         var result = new List<StorageItemViewModel>();
+        bool showProgress = Items.Count == 0;
 
         uint fetchIndex = 0;
         while (_isActive)
@@ -226,12 +227,13 @@ public partial class FolderViewPageViewModel : ObservableRecipient,
             fetchIndex += (uint)items.Count;
             foreach (StorageFile storageFile in items)
             {
-                StorageItemViewModel item = await GetCurrentItemAsync(storageFile);
-                if (!_isActive || version != _navigationVersion) return;
-                result.Add(item);
+                result.Add(GetPreviewItem(storageFile));
             }
+            if (showProgress) ApplyItems(result);
         }
 
+        await RefreshItemsAsync(result, version, showProgress);
+        if (!_isActive || version != _navigationVersion) return;
         ApplyItems(result);
     }
 
@@ -240,6 +242,7 @@ public partial class FolderViewPageViewModel : ObservableRecipient,
     {
         int version = _navigationVersion;
         var result = new List<StorageItemViewModel>();
+        bool showProgress = Items.Count == 0;
         // A query and its subscriptions belong to the navigation session, not a scan.
         // Recreating them on every notification can restart Windows query notifications.
         StorageItemQueryResult itemQuery;
@@ -266,14 +269,13 @@ public partial class FolderViewPageViewModel : ObservableRecipient,
             fetchIndex += (uint)items.Count;
             foreach (IStorageItem storageItem in items)
             {
-                StorageItemViewModel item = storageItem is StorageFile file
-                    ? await GetCurrentItemAsync(file) : GetFolderItem(storageItem);
-                if (!item.IsFile) await item.UpdateCaptionAsync();
-                if (!_isActive || version != _navigationVersion) return;
-                result.Add(item);
+                result.Add(storageItem is StorageFile file ? GetPreviewItem(file) : GetFolderItem(storageItem));
             }
+            if (showProgress) ApplyItems(result);
         }
 
+        await RefreshItemsAsync(result, version, showProgress);
+        if (!_isActive || version != _navigationVersion) return;
         ApplyItems(result);
     }
 
@@ -301,13 +303,42 @@ public partial class FolderViewPageViewModel : ObservableRecipient,
             foreach (StorageFolder folder in library.Folders)
             {
                 StorageItemViewModel item = GetFolderItem(folder);
-                await item.UpdateCaptionAsync();
-                if (!_isActive || version != _navigationVersion) return;
                 result.Add(item);
             }
 
             ApplyItems(result);
+            await RefreshItemsAsync(result, version, true);
         }
+    }
+
+    private StorageItemViewModel GetPreviewItem(StorageFile file) =>
+        _storageVmFactory.GetInstance(file);
+
+    /// <summary>Enriches visible rows without blocking enumeration or moving work off the UI dispatcher.</summary>
+    private async Task RefreshItemsAsync(List<StorageItemViewModel> items, int version, bool showProgress)
+    {
+        for (int offset = 0; offset < items.Count; offset += 4)
+        {
+            if (!_isActive || version != _navigationVersion) return;
+            int count = Math.Min(4, items.Count - offset);
+            var tasks = new Task<StorageItemViewModel>[count];
+            for (int i = 0; i < count; i++) tasks[i] = RefreshItemAsync(items[offset + i]);
+            StorageItemViewModel[] refreshed = await Task.WhenAll(tasks);
+            if (!_isActive || version != _navigationVersion) return;
+            for (int i = 0; i < count; i++)
+            {
+                items[offset + i] = refreshed[i];
+                if (showProgress && !ReferenceEquals(Items[offset + i], refreshed[i]))
+                    Items[offset + i] = refreshed[i];
+            }
+        }
+    }
+
+    private async Task<StorageItemViewModel> RefreshItemAsync(StorageItemViewModel item)
+    {
+        if (item.StorageItem is StorageFile file) return await GetCurrentItemAsync(file, item.Media);
+        await item.UpdateCaptionAsync();
+        return item;
     }
 
     private StorageItemViewModel GetFolderItem(IStorageItem folder)
@@ -380,13 +411,13 @@ public partial class FolderViewPageViewModel : ObservableRecipient,
         }
     }
 
-    private async Task<StorageItemViewModel> GetCurrentItemAsync(StorageFile file)
+    private async Task<StorageItemViewModel> GetCurrentItemAsync(StorageFile file, MediaViewModel? preview = null)
     {
         int version = _navigationVersion;
         LocalMediaSnapshot snapshot = await _localSync.InspectAsync(file.Path);
         if (!_isActive || version != _navigationVersion) return _storageVmFactory.GetInstance(file);
         if (_fileItems.TryGetValue(file.Path, out var cached) && cached.Snapshot == snapshot) return cached.Item;
-        StorageItemViewModel item = await _storageVmFactory.GetRefreshedInstanceAsync(file, cached.Item?.Media);
+        StorageItemViewModel item = await _storageVmFactory.GetRefreshedInstanceAsync(file, cached.Item?.Media ?? preview);
         if (_isActive && version == _navigationVersion) _fileItems[file.Path] = (snapshot, item);
         return item;
     }

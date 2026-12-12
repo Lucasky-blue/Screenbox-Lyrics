@@ -63,25 +63,42 @@ public sealed partial class FolderViewPageViewModelTests
     }
 
     // These tests use WinRT storage and a dispatcher, but do not instantiate XAML types.
-    private static async Task OnDispatcherAsync(Func<Task> action)
+    private static Task OnDispatcherAsync(Func<Task> action) => DispatcherQueueTestHelper.RunAsync(action);
+
+    [Test]
+    public Task Navigation_ShowsAllPagesBeforeFileInspectionCompletes() => OnDispatcherAsync(async () =>
     {
-        var controller = DispatcherQueueController.CreateOnDedicatedThread();
-        var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        async Task RunAsync()
+        using var fixture = new TestDirectoryFixture();
+        for (int i = 0; i < 65; i++)
+            await File.WriteAllTextAsync(Path.Combine(fixture.DirectoryPath, $"video-{i:D3}.mp4"), "fixture");
+        var sync = new Sync { Block = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously) };
+        var vm = Create(sync);
+        Task? navigation = null;
+        try
         {
-            try
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            long? firstVisible = null;
+            vm.Items.CollectionChanged += (_, _) =>
             {
-                SynchronizationContext.SetSynchronizationContext(
-                    new DispatcherQueueSynchronizationContext(controller.DispatcherQueue));
-                await action();
-                completion.TrySetResult();
-            }
-            catch (Exception ex) { completion.TrySetException(ex); }
+                if (vm.Items.Count > 0) firstVisible ??= clock.ElapsedMilliseconds;
+            };
+            navigation = vm.OnNavigatedTo(new[] { await StorageFolder.GetFolderFromPathAsync(fixture.DirectoryPath) });
+            await sync.Entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Console.WriteLine($"Folder first visible: {firstVisible} ms; visible before inspection completes: {vm.Items.Count}/65");
+            await Assert.That(vm.Items.Count).IsEqualTo(65);
+            await Assert.That(navigation.IsCompleted).IsFalse();
+            sync.Block.TrySetResult();
+            await navigation;
+            await Assert.That(vm.Items.Count).IsEqualTo(65);
+            await Assert.That(vm.Items.Select(item => item.Path).Distinct().Count()).IsEqualTo(65);
         }
-        controller.DispatcherQueue.TryEnqueue(() => { _ = RunAsync(); });
-        try { await completion.Task.WaitAsync(TimeSpan.FromSeconds(20)); }
-        finally { await controller.ShutdownQueueAsync(); }
-    }
+        finally
+        {
+            sync.Block.TrySetResult();
+            if (navigation is not null) await navigation;
+            vm.OnNavigatedFrom();
+        }
+    });
 
     [Test]
     public Task RefreshAsync_UnchangedSnapshotPreservesItemsAndSubscriptions() => OnDispatcherAsync(async () =>
@@ -204,7 +221,9 @@ public sealed partial class FolderViewPageViewModelTests
             sync.Block.SetResult();
             await Task.WhenAll(old, navigation);
             await Assert.That(vm.Items.Single().Path).IsEqualTo(Path.Combine(second.DirectoryPath, "new.mp4"));
-            await Task.Delay(1200);
+            // Windows can deliver the initial query notification after two seconds.
+            // Let it settle before attributing a refresh to the disposed watcher.
+            await Task.Delay(3000);
             int before = sync.InspectCount;
             sync.Notifications[0]();
             await Task.Delay(1200);

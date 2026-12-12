@@ -12,7 +12,7 @@
 - 独立应用标识 `Screenbox.LocalLyrics`，不替换微软商店版。
 
 **当前选择不签名，以可修改、可自行构建的源码预览形式分享。**
-1.0.0.12 的 Release/x64 构建和 64 项针对性测试通过；既有包内资源检查属于早期候选包，不代表本版安装验证。未签名 MSIX 不是面向普通用户的双击安装包。
+当前源码版本为 **1.0.0.14**：先显示文件和媒体库缓存，再补充详情与可用性校验；修复通过文件关联或选择器打开媒体时的授权访问检查。合入后核心与测试项目的 Debug/x64 构建通过，91 项针对性测试连续两轮通过；不代表完整测试套件或本次合并源码的安装包验证。详见 [1.0.0.14 修改记录](docs/RELEASE_NOTES_1.0.0.14.md)。未签名 MSIX 不是面向普通用户的双击安装包。
 不要求申请证书或导入根证书。歌曲、歌词和个人专辑封面不随源码提供；
 测试目录仅包含自制的色块视频与封面样例。
 
@@ -32,7 +32,7 @@ This is a community-modified fork, not an official product from the original aut
 - Persistent left, center, and right alignment settings.
 - A separate application identity, `Screenbox.LocalLyrics`, which does not replace the Microsoft Store version.
 
-**This preview is distributed unsigned, as source code that you can modify and build yourself.** Version 1.0.0.12 passed a Release/x64 build and 64 targeted tests; earlier package-resource checks do not certify installation of this version. An unsigned MSIX is not a double-click installer intended for general users. There is no requirement to obtain a signing certificate or import a root certificate. Songs, lyrics, and personal album artwork are not included in the source distribution; the test directory contains only self-created solid-color video and cover-image samples.
+**This preview is distributed unsigned, as source code that you can modify and build yourself.** Version **1.0.0.14** displays files and cached library entries before metadata and availability checks finish, and fixes brokered-file playback validation. The merged core and test projects passed a Debug/x64 build and 91 targeted tests in two consecutive runs; this is not a full-suite or merged-app installation certification. See the [1.0.0.14 notes](docs/RELEASE_NOTES_1.0.0.14.md). An unsigned MSIX is not a double-click installer intended for general users. There is no requirement to obtain a signing certificate or import a root certificate. Songs, lyrics, and personal album artwork are not included in the source distribution; the test directory contains only self-created solid-color video and cover-image samples.
 
 Read: [Lyrics usage](docs/LOCAL_LYRICS.md) · [Build and release status](docs/RELEASE.md) · [Source sharing guide](docs/SOURCE_SHARING.md) · [Modification history](docs/LYRICS_CHANGES.md).
 

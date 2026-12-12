@@ -199,7 +199,7 @@ public sealed partial class PlayQueueCoordinatorTests
     }
 
     [Test]
-    public async Task PlayAsync_DeletedFolder_DoesNotPlayOrRemoveQueueEntries()
+    public Task PlayAsync_DeletedFolder_DoesNotPlayOrRemoveQueueEntries() => DispatcherQueueTestHelper.RunAsync(async () =>
     {
         using var fixture = new TestDirectoryFixture();
         string folder = System.IO.Path.Combine(fixture.DirectoryPath, "backup");
@@ -223,10 +223,10 @@ public sealed partial class PlayQueueCoordinatorTests
         await Assert.That(context.Items.Count).IsEqualTo(1);
         await Assert.That(item.Media.IsAvailable).IsFalse();
         await Assert.That(notifications.Count).IsEqualTo(1);
-    }
+    });
 
     [Test]
-    public async Task PlayAsync_MissingSelection_PreservesCurrentlyPlayingItem()
+    public Task PlayAsync_MissingSelection_PreservesCurrentlyPlayingItem() => DispatcherQueueTestHelper.RunAsync(async () =>
     {
         using var fixture = new TestDirectoryFixture();
         var (coordinator, context, player, smtc, _) = CreatePlayQueueCoordinator();
@@ -243,12 +243,54 @@ public sealed partial class PlayQueueCoordinatorTests
         await Assert.That(player.PlaybackState).IsEqualTo(MediaPlaybackState.Playing);
         await Assert.That(context.Items.Count).IsEqualTo(2);
         await Assert.That(missing.Media.IsAvailable).IsFalse();
+    });
+
+    [Test]
+    public async Task PlayAsync_BrokeredFile_DoesNotRequirePathAccess()
+    {
+        await RunBrokeredFileTestAsync(deleteBeforePlay: false);
     }
+
+    [Test]
+    public async Task PlayAsync_DeletedBrokeredFile_DoesNotStartPlayer()
+    {
+        await RunBrokeredFileTestAsync(deleteBeforePlay: true);
+    }
+
+    private Task RunBrokeredFileTestAsync(bool deleteBeforePlay) => DispatcherQueueTestHelper.RunAsync(async () =>
+    {
+        using var fixture = new TestDirectoryFixture();
+        string path = System.IO.Path.Combine(fixture.DirectoryPath, "音频.mp3");
+        await System.IO.File.WriteAllTextAsync(path, "test");
+        StorageFile file = await StorageFile.GetFileFromPathAsync(path);
+        var item = new QueueItemViewModel(new MediaViewModel(new FileMediaSource(file)));
+        if (deleteBeforePlay) System.IO.File.Delete(path);
+        var sync = new PendingLocalSync();
+        sync.Result.SetResult(new LocalMediaSnapshot(LocalMediaAvailability.Unavailable));
+        var (coordinator, context, player, smtc, _) = CreatePlayQueueCoordinator(sync);
+        using var controls = smtc;
+        coordinator.Enqueue(new[] { item });
+
+        await coordinator.PlayAsync(item);
+
+        await Assert.That(sync.InspectCallCount).IsEqualTo(0);
+        await Assert.That(player.PlayCallCount).IsEqualTo(deleteBeforePlay ? 0 : 1);
+        await Assert.That(context.Items.Count).IsEqualTo(1);
+        if (deleteBeforePlay)
+            await Assert.That(context.CurrentItem).IsNull();
+        else
+            await Assert.That(context.CurrentItem).IsSameReferenceAs(item);
+    });
 
     private sealed partial class PendingLocalSync : ILocalMediaSyncService
     {
         public TaskCompletionSource<LocalMediaSnapshot> Result { get; } = new();
-        public Task<LocalMediaSnapshot> InspectAsync(string location, string? token = null) => Result.Task;
+        public int InspectCallCount { get; private set; }
+        public Task<LocalMediaSnapshot> InspectAsync(string location, string? token = null)
+        {
+            InspectCallCount++;
+            return Result.Task;
+        }
         public IDisposable Watch(IEnumerable<string> locations, Action changed) => throw new NotSupportedException();
     }
 

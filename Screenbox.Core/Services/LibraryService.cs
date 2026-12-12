@@ -138,6 +138,9 @@ public sealed class LibraryService : ILibraryService
                 if (hasCache)
                 {
                     cachedSongs = new List<MediaViewModel>(songs);
+                    cancellationToken.ThrowIfCancellationRequested();
+                    // Cached metadata is useful immediately; validation still determines the final result.
+                    progress?.Report(BuildCachedMusicSnapshot(songs));
                     try
                     {
                         libraryChangeTracker = library.ChangeTracker;
@@ -258,6 +261,8 @@ public sealed class LibraryService : ILibraryService
                 if (hasCache)
                 {
                     cachedVideos = new List<MediaViewModel>(videos);
+                    cancellationToken.ThrowIfCancellationRequested();
+                    progress?.Report(new VideosLibrary(new List<MediaViewModel>(videos)));
                     try
                     {
                         libraryChangeTracker = library.ChangeTracker;
@@ -552,21 +557,33 @@ public sealed class LibraryService : ILibraryService
             IReadOnlyList<StorageFile> files = await FetchFilesFromStorage(queryResult, (uint)target.Count);
             if (files.Count == 0) break;
 
+            var batch = new List<MediaViewModel>(files.Count);
             foreach (StorageFile file in files)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 MediaViewModel song = _mediaFactory.Create(file);
                 song.IsFromLibrary = true;
-                await song.LoadDetailsAsync(_sourceMetadataService, cancellationToken);
+                target.Add(song);
+                batch.Add(song);
+            }
+
+            if (progress is not null && (DateTime.UtcNow - lastReport).TotalMilliseconds >= 250)
+            {
+                progress.Report(BuildMusicSnapshot(target, albumFactory, artistFactory));
+                lastReport = DateTime.UtcNow;
+            }
+
+            await LoadBatchDetailsAsync(batch, cancellationToken);
+            foreach (MediaViewModel song in batch)
+            {
                 albumFactory.AddSong(song);
                 artistFactory.AddSong(song);
                 song.Album = albumFactory.SongsToAlbums[song];
                 song.Artists = artistFactory.SongsToArtists[song].ToArray();
                 song.Album.UpdateProperties();
-                target.Add(song);
             }
 
-            if (progress != null && (DateTime.UtcNow - lastReport).TotalSeconds >= 5)
+            if (progress != null && (DateTime.UtcNow - lastReport).TotalMilliseconds >= 250)
             {
                 progress.Report(BuildMusicSnapshot(target, albumFactory, artistFactory));
                 lastReport = DateTime.UtcNow;
@@ -589,23 +606,56 @@ public sealed class LibraryService : ILibraryService
             IReadOnlyList<StorageFile> files = await FetchFilesFromStorage(queryResult, (uint)target.Count);
             if (files.Count == 0) break;
 
+            var batch = new List<MediaViewModel>(files.Count);
             foreach (StorageFile file in files)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 MediaViewModel video = _mediaFactory.Create(file);
                 video.IsFromLibrary = true;
-                await video.LoadDetailsAsync(_sourceMetadataService, cancellationToken);
                 target.Add(video);
+                batch.Add(video);
             }
 
-            if (progress != null && (DateTime.UtcNow - lastReport).TotalSeconds >= 5)
+            if (progress != null && (DateTime.UtcNow - lastReport).TotalMilliseconds >= 250)
             {
                 progress.Report(new VideosLibrary(new List<MediaViewModel>(target)));
                 lastReport = DateTime.UtcNow;
             }
 
+            await LoadBatchDetailsAsync(batch, cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
         }
+    }
+
+    /// <summary>Overlaps property I/O while keeping observable updates on the caller's dispatcher.</summary>
+    private async Task LoadBatchDetailsAsync(List<MediaViewModel> batch, CancellationToken cancellationToken)
+    {
+        for (int offset = 0; offset < batch.Count; offset += 4)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            int count = Math.Min(4, batch.Count - offset);
+            var tasks = new Task[count];
+            for (int i = 0; i < count; i++)
+                tasks[i] = batch[offset + i].LoadDetailsAsync(_sourceMetadataService, cancellationToken);
+            await Task.WhenAll(tasks);
+        }
+        cancellationToken.ThrowIfCancellationRequested();
+    }
+
+    private static MusicLibrary BuildCachedMusicSnapshot(List<MediaViewModel> songs)
+    {
+        var albums = new AlbumViewModelFactory();
+        var artists = new ArtistViewModelFactory();
+        foreach (MediaViewModel song in songs)
+        {
+            DetachMediaRelationships(song);
+            albums.AddSong(song);
+            artists.AddSong(song);
+            song.Album = albums.SongsToAlbums[song];
+            song.Artists = artists.SongsToArtists[song].ToArray();
+            song.Album.UpdateProperties();
+        }
+        return BuildMusicSnapshot(songs, albums, artists);
     }
 
     private static MusicLibrary BuildMusicSnapshot(

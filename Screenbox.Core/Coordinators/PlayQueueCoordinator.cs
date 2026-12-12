@@ -640,8 +640,22 @@ public sealed partial class PlayQueueCoordinator : ObservableRecipient, IPlayQue
         {
             if (value?.Media.Source is IFileMediaSource source)
             {
-                LocalMediaSnapshot snapshot = await _localSync.InspectAsync(source.Location, source.Token)
-                    .WaitAsync(TimeSpan.FromSeconds(5));
+                LocalMediaSnapshot snapshot;
+                if (source.StorageFile is { } file)
+                {
+                    // File activation/pickers grant access to this brokered object, not
+                    // necessarily to its Win32 path. Validate the same object VLC will use.
+                    // Basic properties can be cached even after deletion; opening a read
+                    // stream verifies live access without reading or modifying the media.
+                    using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+                    using var stream = await file.OpenReadAsync().AsTask(timeout.Token);
+                    snapshot = new(LocalMediaAvailability.Available, Size: (long)stream.Size);
+                }
+                else
+                {
+                    snapshot = await _localSync.InspectAsync(source.Location, source.Token)
+                        .WaitAsync(TimeSpan.FromSeconds(5));
+                }
                 if (version != Volatile.Read(ref _selectionVersion)) return;
                 if (snapshot.Availability is LocalMediaAvailability.Missing or LocalMediaAvailability.Unavailable)
                 {
